@@ -47,7 +47,7 @@ import {
   construirePayloadSortie,
   apparierDemande
 } from "@/lib/sortieBrouillon";
-import { fetchDemandesPourLiaison } from "@/lib/demandes";
+import { fetchDemandesDetail, fetchDemandesPourLiaison } from "@/lib/demandes";
 import type { DemandeRecord } from "@/lib/demandes";
 import { toast } from "sonner";
 
@@ -133,6 +133,7 @@ export function NouvelOrdreSortie({
 
   /** Demande déjà appliquée au formulaire : le préremplissage n'a lieu qu'UNE fois. */
   const demandeAppliquee = useRef<string | null>(null);
+  const [ordreLieVerrouille, setOrdreLieVerrouille] = useState(false);
 
   // States for form submission
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
@@ -228,6 +229,7 @@ export function NouvelOrdreSortie({
     if (!refsChargees || isLoadingDirections || isLoadingServices || isLoadingMaterials) return;
 
     demandeAppliquee.current = cible;
+    setOrdreLieVerrouille(true);
 
     const trouverParNom = (
       nom: string | undefined,
@@ -539,6 +541,27 @@ export function NouvelOrdreSortie({
         }))
       );
 
+      // Évite le 409 prévisible quand la demande a déjà été transformée en
+      // ordre dans un autre onglet ou par un autre utilisateur. Le serveur
+      // garde le contrôle final pour couvrir une création simultanée.
+      if (demandeIdResolue) {
+        const resultatDemandes = await fetchDemandesDetail();
+        if (resultatDemandes.ok) {
+          const demandeLiee = resultatDemandes.demandes.find(
+            (demande) => demande.documentId === demandeIdResolue
+          );
+          if (demandeLiee?.sortieDocumentId) {
+            const reference = demandeLiee.sortieReference
+              ? ` (${demandeLiee.sortieReference})`
+              : "";
+            onError(
+              `Un ordre de sortie existe déjà pour cette demande${reference} : une demande ne porte qu'un seul ordre.`
+            );
+            return;
+          }
+        }
+      }
+
       // Call API
       // Import dynamically to avoid circular dependency issues
       const { creerSortie } = await import("@/lib/api");
@@ -561,7 +584,9 @@ export function NouvelOrdreSortie({
       await refreshMaterials();
 
     } catch (error: any) {
-      console.error("Error creating sortie:", error);
+      if (error.response?.status !== 409) {
+        console.error("Error creating sortie:", error);
+      }
       let message = "Erreur lors de la création de l'ordre de sortie";
 
       if (error.response?.data?.error?.message) {
@@ -595,6 +620,11 @@ export function NouvelOrdreSortie({
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
+        {ordreLieVerrouille && (
+          <p role="status" className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+            Cet ordre est lié à une demande approuvée : ses informations ne sont pas modifiables.
+          </p>
+        )}
         {/* Date + Pièce justificatif sur une même ligne pour réduire la hauteur du formulaire */}
         <div className="flex flex-wrap gap-4">
           <div className="flex-1 min-w-0 space-y-2">
@@ -605,7 +635,7 @@ export function NouvelOrdreSortie({
               value={dateSortie}
               onChange={(e) => setDateSortie(e.target.value)}
               required
-              disabled={isSubmitting}
+              disabled={isSubmitting || ordreLieVerrouille}
             />
           </div>
           <div className="flex-1 min-w-0 space-y-2">
@@ -617,7 +647,7 @@ export function NouvelOrdreSortie({
               rows={2}
               placeholder="Numéro de bon de commande, référé décision, etc."
               required
-              disabled={isSubmitting}
+              disabled={isSubmitting || ordreLieVerrouille}
             />
             {validationErrors.includes("Pièce justificative obligatoire.") && (
               <p className="text-sm text-destructive">Pièce justificative obligatoire.</p>
@@ -642,7 +672,7 @@ export function NouvelOrdreSortie({
                 id="direction-select"
                 value={directionId || AUCUNE_DIRECTION}
                 onValueChange={(value) => setDirectionId(value === AUCUNE_DIRECTION ? undefined : value)}
-                disabled={isSubmitting || isLoadingDirections}
+                disabled={isSubmitting || isLoadingDirections || ordreLieVerrouille}
               >
                 <SelectTrigger className="w-full">
                   <SelectValue placeholder="Sélectionner une direction" />
@@ -667,7 +697,7 @@ export function NouvelOrdreSortie({
                 id="service-select"
                 value={serviceId || AUCUN_SERVICE}
                 onValueChange={(value) => setServiceId(value === AUCUN_SERVICE ? undefined : value)}
-                disabled={isSubmitting || isLoadingServices}
+                disabled={isSubmitting || isLoadingServices || ordreLieVerrouille}
               >
                 <SelectTrigger className="w-full">
                   <SelectValue placeholder="Sélectionner un service" />
@@ -700,7 +730,7 @@ export function NouvelOrdreSortie({
               value={beneficiaire}
               onChange={(e) => setBeneficiaire(e.target.value)}
               placeholder="Nom et fonction du bénéficiaire"
-              disabled={isSubmitting}
+              disabled={isSubmitting || ordreLieVerrouille}
             />
           </div>
 
@@ -722,7 +752,7 @@ export function NouvelOrdreSortie({
             value={demandeId}
             onChange={(e) => setDemandeId(e.target.value)}
             placeholder="Numéro de demande (ex. DEM-2026-001)"
-            disabled={isSubmitting || (demandesDisponibles !== null && demandesDisponibles.length === 0)}
+            disabled={ordreLieVerrouille || isSubmitting || (demandesDisponibles !== null && demandesDisponibles.length === 0)}
           />
           {demandesDisponibles !== null && demandesDisponibles.length === 0 && (
             <p className="text-xs text-muted-foreground mt-1">
@@ -738,7 +768,7 @@ export function NouvelOrdreSortie({
             <Button
               variant="outline"
               onClick={ajouterLigne}
-              disabled={isSubmitting || lignes.length >= 20}
+              disabled={ordreLieVerrouille || isSubmitting || lignes.length >= 20}
               size="sm"
             >
               + Ajouter une ligne
@@ -758,7 +788,7 @@ export function NouvelOrdreSortie({
                   <Button
                     variant="ghost"
                     onClick={() => supprimerLigne(index)}
-                    disabled={lignes.length <= 1 || isSubmitting}
+                    disabled={ordreLieVerrouille || lignes.length <= 1 || isSubmitting}
                     size="sm"
                   >
                     <span className="text-[0.8rem]">−</span>
@@ -783,7 +813,7 @@ export function NouvelOrdreSortie({
                         placeholder="Commencez à taper pour rechercher un matériel..."
                         value={ligne.designation}
                         onChange={(e) => handleMaterielChange(index, "designation", e.target.value)}
-                        disabled={isSubmitting}
+                        disabled={isSubmitting || ordreLieVerrouille}
                       />
                       {ligne.materiel && (
                         <div
@@ -842,7 +872,7 @@ export function NouvelOrdreSortie({
                     min="1"
                     value={ligne.quantite.toString()}
                     onChange={(e) => handleQuantiteChange(index, e.target.value)}
-                    disabled={isSubmitting}
+                    disabled={isSubmitting || ordreLieVerrouille}
                   />
                   {ligne.materiel && ligne.quantite > (stockDisponible[ligne.materiel.documentId] || 0) && (
                     <p className="text-sm text-destructive mt-1">
@@ -909,7 +939,7 @@ export function NouvelOrdreSortie({
             setDemandeId(undefined);
             setLignes([]);
           }}
-          disabled={isSubmitting}
+          disabled={isSubmitting || ordreLieVerrouille}
         >
           Réinitialiser
         </Button>

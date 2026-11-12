@@ -74,7 +74,6 @@ export function NewEntryModal({ open, user, onClose, onCreated }: NewEntryModalP
 
   // Section B — fournisseur et documents
   const [fournisseurId, setFournisseurId] = useState("");
-  const [numeroFacture, setNumeroFacture] = useState("");
 
   // Section C — matériels
   const [lignes, setLignes] = useState<EntreeLigne[]>([ligneVide(0)]);
@@ -93,7 +92,6 @@ export function NewEntryModal({ open, user, onClose, onCreated }: NewEntryModalP
     setDateEntree(new Date().toISOString().slice(0, 10));
     setAdmin(ENTREE_ADMIN_VIDE);
     setFournisseurId("");
-    setNumeroFacture("");
     setDirectionId("");
     setServiceId("");
     setLignes([ligneVide(0)]);
@@ -168,7 +166,6 @@ export function NewEntryModal({ open, user, onClose, onCreated }: NewEntryModalP
     try {
       await creerEntree({
         date_entree: dateEntree,
-        numero_facture: numeroFacture || undefined,
         fournisseur_id: fournisseurId,
         direction_id: directionId || undefined,
         service_id: serviceId || undefined,
@@ -183,18 +180,11 @@ export function NewEntryModal({ open, user, onClose, onCreated }: NewEntryModalP
           piece_justificative: l.pieceJustificative || undefined,
           observations: l.observation || undefined,
         })),
-        numero_chapitre: admin.numeroChapitre || undefined,
-        libelle_chapitre: admin.libelleChapitre || undefined,
-        subdivision_chapitre: admin.subdivisionChapitre || undefined,
-        numero_ordre_journal: admin.numeroOrdreJournal || undefined,
         budget_general: admin.budgetGeneral || undefined,
-        soa: admin.soa || undefined,
         type_operation: admin.typeOperation || undefined,
         adresse_fournisseur: admin.adresseFournisseur || undefined,
-        date_facture: admin.dateFacture || undefined,
         bon_livraison: admin.bonLivraison || undefined,
         reference_marche: admin.referenceMarche || undefined,
-        piece_justificative: admin.pieceJustificative || undefined,
         declaration_nom: admin.declarationNom || undefined,
         declaration_fonction: admin.declarationFonction || undefined,
         declaration_date: admin.declarationDate || undefined,
@@ -287,26 +277,10 @@ export function NewEntryModal({ open, user, onClose, onCreated }: NewEntryModalP
             </Message>
           )}
 
-          {/* ÉTAPE 1 — Informations administratives (Section A) */}
+          {/* ÉTAPE 1 — Date, type d'opération et budget (Section A) */}
           {etape === 1 && (
             <div className="space-y-4">
               <div className="grid gap-4 sm:grid-cols-3">
-                <div>
-                  <label className="block text-xs text-muted-foreground mb-1">Numéro du chapitre</label>
-                  <input className={inputClass} value={admin.numeroChapitre} onChange={(e) => setAdmin({ ...admin, numeroChapitre: e.target.value })} />
-                </div>
-                <div>
-                  <label className="block text-xs text-muted-foreground mb-1">Libellé du chapitre</label>
-                  <input className={inputClass} value={admin.libelleChapitre} onChange={(e) => setAdmin({ ...admin, libelleChapitre: e.target.value })} />
-                </div>
-                <div>
-                  <label className="block text-xs text-muted-foreground mb-1">Subdivision du chapitre</label>
-                  <input className={inputClass} value={admin.subdivisionChapitre} onChange={(e) => setAdmin({ ...admin, subdivisionChapitre: e.target.value })} />
-                </div>
-                <div>
-                  <label className="block text-xs text-muted-foreground mb-1">N° d'ordre du journal</label>
-                  <input className={inputClass} value={admin.numeroOrdreJournal} onChange={(e) => setAdmin({ ...admin, numeroOrdreJournal: e.target.value })} />
-                </div>
                 <div>
                   <label className="block text-xs text-muted-foreground mb-1">Date *</label>
                   <input type="date" required className={inputClass} value={dateEntree} onChange={(e) => setDateEntree(e.target.value)} />
@@ -314,10 +288,6 @@ export function NewEntryModal({ open, user, onClose, onCreated }: NewEntryModalP
                 <div>
                   <label className="block text-xs text-muted-foreground mb-1">Budget général</label>
                   <input className={inputClass} value={admin.budgetGeneral} onChange={(e) => setAdmin({ ...admin, budgetGeneral: e.target.value })} />
-                </div>
-                <div>
-                  <label className="block text-xs text-muted-foreground mb-1">SOA</label>
-                  <input className={inputClass} value={admin.soa} onChange={(e) => setAdmin({ ...admin, soa: e.target.value })} />
                 </div>
                 <div>
                   <label className="block text-xs text-muted-foreground mb-1">Type d'opération</label>
@@ -358,24 +328,12 @@ export function NewEntryModal({ open, user, onClose, onCreated }: NewEntryModalP
                   <input className={inputClass} value={admin.adresseFournisseur} onChange={(e) => setAdmin({ ...admin, adresseFournisseur: e.target.value })} />
                 </div>
                 <div>
-                  <label className="block text-xs text-muted-foreground mb-1">N° facture</label>
-                  <input className={inputClass} value={numeroFacture} onChange={(e) => setNumeroFacture(e.target.value)} />
-                </div>
-                <div>
-                  <label className="block text-xs text-muted-foreground mb-1">Date de facture</label>
-                  <input type="date" className={inputClass} value={admin.dateFacture} onChange={(e) => setAdmin({ ...admin, dateFacture: e.target.value })} />
-                </div>
-                <div>
                   <label className="block text-xs text-muted-foreground mb-1">Bon de livraison</label>
                   <input className={inputClass} value={admin.bonLivraison} onChange={(e) => setAdmin({ ...admin, bonLivraison: e.target.value })} />
                 </div>
                 <div>
                   <label className="block text-xs text-muted-foreground mb-1">Référence marché / convention</label>
                   <input className={inputClass} value={admin.referenceMarche} onChange={(e) => setAdmin({ ...admin, referenceMarche: e.target.value })} />
-                </div>
-                <div>
-                  <label className="block text-xs text-muted-foreground mb-1">Pièce justificative</label>
-                  <input className={inputClass} value={admin.pieceJustificative} onChange={(e) => setAdmin({ ...admin, pieceJustificative: e.target.value })} />
                 </div>
                 <div>
                   <label className="block text-xs text-muted-foreground mb-1">Direction</label>
@@ -542,7 +500,6 @@ export function NewEntryModal({ open, user, onClose, onCreated }: NewEntryModalP
                   { label: "Date d'entrée", value: new Date(dateEntree).toLocaleDateString("fr-FR") },
                   { label: "Type d'opération", value: admin.typeOperation ? TYPE_OPERATION_LABELS[admin.typeOperation] : "—" },
                   { label: "Fournisseur", value: fournisseurs.find((f) => f.documentId === fournisseurId)?.nom || "—" },
-                  { label: "N° facture", value: numeroFacture || "—" },
                   { label: "Direction", value: directions.find((d) => d.documentId === directionId)?.nom || "—" },
                   { label: "Service", value: services.find((s) => s.documentId === serviceId)?.nom || "—" },
                   { label: "Nombre de matériels", value: String(lignes.length) },

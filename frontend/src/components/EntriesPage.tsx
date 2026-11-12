@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowDownToLine,
   Search,
@@ -28,7 +28,7 @@ import {
   formatMontant,
   splitDepartement,
 } from "../lib/movements";
-import { fetchEntrees } from "../lib/api";
+import { fetchEntreesDetail } from "../lib/api";
 import { getEntreesTransfert } from "../lib/transfers";
 import {
   MovementDetailModal,
@@ -95,11 +95,15 @@ export function EntriesPage({ user }: EntriesPageProps) {
   const [detailTab, setDetailTab] = useState<MouvementDetailTab>("details");
   const [modalOpen, setModalOpen] = useState(false);
 
-  // Données : API Strapi si elle répond, sinon repli sur les données locales
-  const [records, setRecords] = useState<EntreeRecord[]>(entreeRecords);
+  // Les réceptions du demandeur proviennent exclusivement de Strapi ; les
+  // autres rôles gardent le repli local historique en cas d'indisponibilité.
+  const [records, setRecords] = useState<EntreeRecord[]>(() =>
+    user?.role === "demandeur" ? [] : entreeRecords
+  );
   const [dataOrigin, setDataOrigin] = useState<"chargement" | "api" | "local">(
     "chargement"
   );
+  const [apiError, setApiError] = useState<string | null>(null);
   const [flash, setFlash] = useState("");
 
   // Le Demandeur consulte en lecture seule (pas de création, pas d'export) :
@@ -111,32 +115,61 @@ export function EntriesPage({ user }: EntriesPageProps) {
   const canExport = !!user && (user.permissions?.includes("all") || user.role !== "demandeur");
   // Le demandeur peut imprimer le bon de sortie (lecture seule, pas d'export)
   const canPrint = isDemandeur || canExport;
-  const charger = () => {
-    fetchEntrees().then((data) => {
-      if (data && data.length > 0) {
-        // Entrées issues des transferts entre Directions + données API
-        setRecords([...getEntreesTransfert(), ...data]);
-        setDataOrigin("api");
-      }
-    });
-  };
+  const charger = useCallback(async (isCurrent: () => boolean = () => true) => {
+    setDataOrigin("chargement");
+    setApiError(null);
+    const resultat = await fetchEntreesDetail();
+    if (!isCurrent()) return;
+
+    if (resultat.ok) {
+      // Une réponse vide est une lecture valide de la base, pas un motif pour
+      // réafficher les données de démonstration.
+      setRecords(
+        isDemandeur
+          ? resultat.entrees
+          : [...getEntreesTransfert(), ...resultat.entrees]
+      );
+      setDataOrigin("api");
+      return;
+    }
+
+    const messages = {
+      session_absente: "Aucune session serveur : reconnectez-vous pour consulter les réceptions en base.",
+      session_expiree: "Votre session a expiré : reconnectez-vous pour consulter les réceptions en base.",
+      acces_refuse: "Votre compte n'est pas autorisé à consulter ces réceptions.",
+      reseau: "Le serveur est injoignable : impossible de charger les réceptions depuis la base.",
+    };
+    setApiError(messages[resultat.echec]);
+    if (isDemandeur) {
+      // La liste « Réceptions de votre direction » doit refléter uniquement
+      // les données serveur autorisées, jamais des entrées locales fictives.
+      setRecords([]);
+    } else {
+      setRecords([...getEntreesTransfert(), ...entreeRecords]);
+    }
+    setDataOrigin("local");
+  }, [isDemandeur]);
 
   useEffect(() => {
-    let cancelled = false;
-    fetchEntrees().then((data) => {
-      if (cancelled) return;
-      if (data && data.length > 0) {
-        setRecords([...getEntreesTransfert(), ...data]);
-        setDataOrigin("api");
-      } else {
-        setRecords([...getEntreesTransfert(), ...entreeRecords]);
-        setDataOrigin("local");
-      }
-    });
-    return () => {
-      cancelled = true;
+    let active = true;
+    void charger(() => active);
+
+    const rechargerSiVisible = () => {
+      if (document.visibilityState === "visible") void charger(() => active);
     };
-  }, []);
+    const intervalle = window.setInterval(rechargerSiVisible, 30_000);
+    window.addEventListener("focus", rechargerSiVisible);
+    document.addEventListener("visibilitychange", rechargerSiVisible);
+    window.addEventListener("online", rechargerSiVisible);
+
+    return () => {
+      active = false;
+      window.clearInterval(intervalle);
+      window.removeEventListener("focus", rechargerSiVisible);
+      document.removeEventListener("visibilitychange", rechargerSiVisible);
+      window.removeEventListener("online", rechargerSiVisible);
+    };
+  }, [charger]);
 
   const { direction: directionUtilisateur } = splitDepartement(user?.department || "");
 
@@ -171,15 +204,12 @@ export function EntriesPage({ user }: EntriesPageProps) {
       const matchesService = serviceFilter === "Tous" || entry.service === serviceFilter;
       const matchesDebut = !dateDebut || entry.dateEntree >= dateDebut;
       const matchesFin = !dateFin || entry.dateEntree <= dateFin;
-      const matchesDirectionDemandeur =
-        !isDemandeur || entry.direction === directionUtilisateur;
       return (
         matchesSearch &&
         matchesStatus &&
         matchesCategory &&
         matchesDirection &&
         matchesService &&
-        matchesDirectionDemandeur &&
         matchesDebut &&
         matchesFin
       );
@@ -193,8 +223,6 @@ export function EntriesPage({ user }: EntriesPageProps) {
     serviceFilter,
     dateDebut,
     dateFin,
-    isDemandeur,
-    directionUtilisateur,
   ]);
 
   const stats = getStatistiquesEntrees(records);
@@ -333,9 +361,14 @@ export function EntriesPage({ user }: EntriesPageProps) {
           </p>
           <div className="mt-1 text-xs text-muted-foreground">
             {dataOrigin === "chargement" && "Connexion au serveur..."}
-            {dataOrigin === "api" && "Source : API Strapi (backend en ligne)"}
+            {dataOrigin === "api" &&
+              (isDemandeur
+                ? "Source : base Arrivée matériel (Strapi)"
+                : "Source : API Strapi (backend en ligne)")}
             {dataOrigin === "local" &&
-              "Source : données locales (backend hors ligne ou vide)"}
+              (isDemandeur
+                ? "Source : base indisponible"
+                : "Source : données locales (session/serveur indisponible)")}
           </div>
         </div>
         <div className="flex gap-2">
@@ -392,6 +425,24 @@ export function EntriesPage({ user }: EntriesPageProps) {
           )}
         </div>
       </div>
+
+      {apiError && (
+        <Message
+          variant="danger"
+          size="sm"
+          title="Chargement des réceptions impossible"
+          action={
+            <button
+              onClick={() => void charger()}
+              className="text-sm font-medium underline underline-offset-2"
+            >
+              Réessayer
+            </button>
+          }
+        >
+          {apiError}
+        </Message>
+      )}
 
       {isDemandeur && (
         <Message variant="info" size="sm" icon={BadgeCheck}>
@@ -589,10 +640,8 @@ export function EntriesPage({ user }: EntriesPageProps) {
                   <th className="text-left py-3 px-3 text-sm text-muted-foreground">Référence</th>
                   <th className="text-left py-3 px-3 text-sm text-muted-foreground">Date d'entrée</th>
                   <th className="text-left py-3 px-3 text-sm text-muted-foreground">Matériel</th>
-                  <th className="text-left py-3 px-3 text-sm text-muted-foreground">Catégorie</th>
                   <th className="text-left py-3 px-3 text-sm text-muted-foreground">Quantité</th>
                   <th className="text-left py-3 px-3 text-sm text-muted-foreground">Fournisseur</th>
-                  <th className="text-left py-3 px-3 text-sm text-muted-foreground">N° facture</th>
                   <th className="text-left py-3 px-3 text-sm text-muted-foreground">Montant</th>
                   <th className="text-left py-3 px-3 text-sm text-muted-foreground">Direction / Service</th>
                   <th className="text-left py-3 px-3 text-sm text-muted-foreground">Statut</th>
@@ -605,7 +654,7 @@ export function EntriesPage({ user }: EntriesPageProps) {
                 {visibleRows.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={13}
+                      colSpan={11}
                       className="py-10 text-center text-sm text-muted-foreground"
                     >
                       {isDemandeur && records.length === 0
@@ -629,16 +678,10 @@ export function EntriesPage({ user }: EntriesPageProps) {
                         {entry.materiel}
                       </td>
                       <td className="py-3 px-3 text-sm text-card-foreground">
-                        {entry.categorie}
-                      </td>
-                      <td className="py-3 px-3 text-sm text-card-foreground">
                         {entry.quantite}
                       </td>
                       <td className="py-3 px-3 text-sm text-card-foreground max-w-[160px] truncate">
                         {entry.fournisseur}
-                      </td>
-                      <td className="py-3 px-3 text-sm font-mono text-card-foreground">
-                        {entry.numeroFacture}
                       </td>
                       <td className="py-3 px-3 text-sm font-mono text-card-foreground whitespace-nowrap">
                         {formatMontant(montantEntree(entry))}

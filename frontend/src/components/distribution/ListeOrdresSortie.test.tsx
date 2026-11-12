@@ -10,9 +10,19 @@
 //     jamais mappés par mapSortie.
 //  4. Le badge de statut comparait l'énum brute (« en_preparation ») à un
 //     libellé déjà traduit → jamais de couleur (toujours gris).
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ListeOrdresSortie } from "./ListeOrdresSortie";
+
+const exports = vi.hoisted(() => ({
+  excel: vi.fn(async () => undefined),
+  pdf: vi.fn(),
+}));
+
+vi.mock("@/lib/sortiesDistributionDocuments", () => ({
+  genererExcelSortiesDistribution: exports.excel,
+  genererPdfSortiesDistribution: exports.pdf,
+}));
 
 vi.mock("@/lib/useSortiesLive", () => ({
   useSortiesLive: () => ({
@@ -83,6 +93,23 @@ async function rendreListeAvecOngletToutes() {
 }
 
 describe("Carte d'ordre de sortie — affichage des données", () => {
+  it("propose l'export Excel et PDF des ordres affichés au dépositaire", async () => {
+    await rendreListeAvecOngletToutes();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Excel" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "PDF" }));
+
+    expect(exports.excel).toHaveBeenCalledWith(
+      expect.arrayContaining([expect.objectContaining({ id: "sortie-doc-1" })])
+    );
+    expect(exports.pdf).toHaveBeenCalledWith(
+      expect.arrayContaining([expect.objectContaining({ id: "sortie-doc-1" })])
+    );
+  });
+
   it("affiche la désignation du matériel dans « Matière : »", async () => {
     await rendreListeAvecOngletToutes();
 

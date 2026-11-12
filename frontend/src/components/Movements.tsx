@@ -1,51 +1,126 @@
 import { useEffect, useState } from "react"
 import { createPortal } from "react-dom"
-import { ArrowUpDown, ArrowUp, ArrowDown, Search, Download, X } from "lucide-react"
-import { fetchMouvements, MouvementRecord } from "../lib/api"
+import {
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  Search,
+  Download,
+  FileDown,
+  FileSpreadsheet,
+  Loader2,
+  X,
+} from "lucide-react"
+import axios from "axios"
+import {
+  fetchAllSortiesOrThrow,
+  fetchMouvements,
+  type MouvementRecord,
+} from "../lib/api"
+import { grouperMouvements } from "../lib/movements"
+import {
+  genererExcelBonSortie,
+  genererPdfBonSortie,
+  modeleBonSortie,
+} from "../lib/bonSortieDocument"
 import { Message } from "./ui/message"
+
+function messageErreurMouvements(error: unknown): string {
+  if (error instanceof Error && error.name === "ErreurSessionAbsente") {
+    return "Aucune session serveur n'est active. Reconnectez-vous pour charger les mouvements depuis la base."
+  }
+  if (axios.isAxiosError(error)) {
+    const status = error.response?.status
+    if (status === 401) {
+      return "Votre session a expiré. Reconnectez-vous pour consulter les mouvements."
+    }
+    if (status === 403) {
+      return "Votre compte logistique n'a pas accès à la lecture des mouvements. Vérifiez les permissions du rôle dans Strapi."
+    }
+    if (status) {
+      return `Le serveur a refusé la lecture des mouvements (HTTP ${status}).`
+    }
+    return "Le serveur de données est injoignable. Vérifiez qu'il est démarré puis réessayez."
+  }
+  return error instanceof Error
+    ? `Impossible de lire les mouvements : ${error.message}`
+    : "Une erreur inconnue empêche la lecture des mouvements."
+}
 
 export function Movements() {
   const [searchTerm, setSearchTerm] = useState("")
   const [typeFilter, setTypeFilter] = useState("Tous")
   const [statusFilter, setStatusFilter] = useState("Tous")
   const [dateFilter, setDateFilter] = useState("")
-  const [showDetails, setShowDetails] = useState<number | null>(null)
+  const [showDetails, setShowDetails] = useState<string | null>(null)
 
   // Données RÉELLES : traces lues en base (GET /api/mouvements). Aucune liste
   // de démonstration n'est affichée — une panne du backend est signalée, pas
   // masquée par des mouvements fictifs.
   const [movements, setMovements] = useState<MouvementRecord[]>([])
   const [chargement, setChargement] = useState(true)
-  const [erreur, setErreur] = useState(false)
+  const [erreur, setErreur] = useState<unknown>(null)
+  const [tentative, setTentative] = useState(0)
+  // Génération du bon de sortie depuis la fiche « Détails » (PDF / Excel).
+  const [busyDoc, setBusyDoc] = useState<"" | "pdf" | "excel">("")
+  const [erreurDoc, setErreurDoc] = useState("")
 
   useEffect(() => {
     let annule = false
-    fetchMouvements().then((data) => {
-      if (annule) return
-      if (data) {
-        setMovements(data)
-        setErreur(false)
-      } else {
-        setMovements([])
-        setErreur(true)
+    const charger = async () => {
+      setChargement(true)
+      setErreur(null)
+      try {
+        const data = await fetchMouvements()
+        if (!annule) setMovements(data)
+      } catch (error) {
+        if (!annule) {
+          setMovements([])
+          setErreur(error)
+        }
+      } finally {
+        if (!annule) setChargement(false)
       }
-      setChargement(false)
-    })
+    }
+    const rechargerAuRetour = () => void charger()
+    void charger()
+    window.addEventListener("focus", rechargerAuRetour)
     return () => {
       annule = true
+      window.removeEventListener("focus", rechargerAuRetour)
     }
-  }, [])
+  }, [tentative])
 
-  const filteredMovements = movements.filter((movement) => {
-    const matchesSearch =
-      movement.equipement.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      movement.agent.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      movement.reference.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      movement.action.toLowerCase().includes(searchTerm.toLowerCase())
-    const matchesType = typeFilter === "Tous" || movement.type === typeFilter
+  // Une ligne par PIÈCE (sortie ou entrée), pas par trace : une demande de
+  // quantité 1 produit un ordre → une seule ligne ici. Les traces détaillées
+  // (« Sortie créée », signatures, validation, remise…) restent dans
+  // « Détails ».
+  const groupes = grouperMouvements(movements)
+
+  const terme = searchTerm.trim().toLowerCase()
+  const filteredGroupes = groupes.filter((groupe) => {
+    // Recherche sur la pièce ET sur toutes ses traces (agent, action,
+    // matériel) : une recherche par signataire retrouve la pièce concernée.
+    const recherche = [
+      groupe.reference,
+      groupe.equipement,
+      groupe.direction,
+      groupe.action,
+      ...groupe.traces.flatMap((trace) => [
+        trace.agent,
+        trace.equipement,
+        trace.action,
+        trace.reference,
+      ]),
+    ]
+      .join(" ")
+      .toLowerCase()
+    const matchesSearch = !terme || recherche.includes(terme)
+    const matchesType = typeFilter === "Tous" || groupe.type === typeFilter
     const matchesStatus =
-      statusFilter === "Tous" || movement.statut === statusFilter
-    const matchesDate = !dateFilter || movement.date === dateFilter
+      statusFilter === "Tous" || groupe.statut === statusFilter
+    const matchesDate =
+      !dateFilter || groupe.traces.some((trace) => trace.date === dateFilter)
     return matchesSearch && matchesType && matchesStatus && matchesDate
   })
 
@@ -92,10 +167,20 @@ export function Movements() {
       </div>
 
       {erreur && (
-        <Message variant="danger" size="sm">
-          Mouvements illisibles : le backend n'a pas répondu (session expirée ou
-          serveur injoignable). Aucune trace n'est affichée pour éviter de
-          présenter des données qui ne viendraient pas de la base.
+        <Message
+          variant="danger"
+          size="sm"
+          action={
+            <button
+              type="button"
+              onClick={() => setTentative((value) => value + 1)}
+              className="text-sm font-medium underline underline-offset-2"
+            >
+              Réessayer
+            </button>
+          }
+        >
+          {messageErreurMouvements(erreur)} Aucune trace fictive n'est affichée.
         </Message>
       )}
 
@@ -197,7 +282,7 @@ export function Movements() {
       <div className="cm-panel cm-panel-solid rounded-lg">
         <div className="p-6 border-b border-border">
           <h3 className="text-lg text-card-foreground">
-            Liste des Mouvements ({filteredMovements.length})
+            Liste des Mouvements ({filteredGroupes.length})
           </h3>
         </div>
         <div className="p-6">
@@ -229,7 +314,7 @@ export function Movements() {
                 </tr>
               </thead>
               <tbody>
-                {filteredMovements.length === 0 && (
+                {filteredGroupes.length === 0 && (
                   <tr>
                     <td
                       colSpan={7}
@@ -238,18 +323,18 @@ export function Movements() {
                       {chargement
                         ? "Chargement des mouvements depuis le serveur..."
                         : erreur
-                          ? "Mouvements indisponibles (backend injoignable)."
+                          ? messageErreurMouvements(erreur)
                           : movements.length === 0
                             ? "Aucun mouvement enregistré en base pour le moment."
                             : "Aucun mouvement ne correspond aux critères."}
                     </td>
                   </tr>
                 )}
-                {filteredMovements.map((movement) => {
-                  const TypeIcon = getTypeIcon(movement.type);
+                {filteredGroupes.map((groupe) => {
+                  const TypeIcon = getTypeIcon(groupe.type);
                   return (
                     <tr
-                      key={movement.id}
+                      key={groupe.cle}
                       className="border-b border-border last:border-b-0 hover:bg-muted/30 transition-colors"
                     >
                       <td className="py-3 px-4">
@@ -257,44 +342,44 @@ export function Movements() {
                           <TypeIcon className="h-4 w-4" />
                           <span
                             className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs ${getTypeColor(
-                              movement.type
+                              groupe.type
                             )}`}
                           >
-                            {movement.type}
+                            {groupe.type}
                           </span>
                         </div>
                       </td>
                       <td className="py-3 px-4 text-sm text-card-foreground max-w-[200px] truncate">
-                        {movement.equipement}
+                        {groupe.equipement}
                       </td>
                       <td className="py-3 px-4 text-sm text-card-foreground">
-                        {movement.direction || "—"}
+                        {groupe.direction || "—"}
                       </td>
                       <td className="py-3 px-4 text-sm text-card-foreground">
-                        {movement.agent}
+                        {groupe.agent}
                       </td>
                       <td className="py-3 px-4 text-sm text-card-foreground">
                         <div>
-                          <div>{movement.date}</div>
+                          <div>{groupe.date}</div>
                           <div className="text-xs text-muted-foreground">
-                            {movement.heure}
+                            {groupe.heure}
                           </div>
                         </div>
                       </td>
                       <td className="py-3 px-4">
                         <span
                           className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs ${getStatusColor(
-                            movement.statut
+                            groupe.statut
                           )}`}
                         >
-                          {movement.statut}
+                          {groupe.statut}
                         </span>
                       </td>
                       <td className="py-3 px-4">
                         <button
                           onClick={() =>
                             setShowDetails(
-                              showDetails === movement.id ? null : movement.id
+                              showDetails === groupe.cle ? null : groupe.cle
                             )
                           }
                           className="text-xs text-primary hover:bg-primary/10 px-2 py-1 rounded transition-colors"
@@ -311,10 +396,59 @@ export function Movements() {
 
           {/* Détail de la trace + de la PIÈCE liée (arrivée matériel ou sortie) */}
           {(() => {
-            const movement = movements.find((m) => m.id === showDetails)
-            if (!movement) return null
-            const piece = movement.piece
-            const estArrivee = movement.type === "Arrivée matériel"
+            const groupe = groupes.find((g) => g.cle === showDetails)
+            if (!groupe) return null
+            // La fiche présente TOUTES les traces de la pièce : la liste n'en
+            // affiche qu'une seule ligne. La pièce liée reste celle de l'ordre.
+            const piece = groupe.traces.find((trace) => trace.piece)?.piece
+            const estArrivee = groupe.type === "Arrivée matériel"
+            // Bon de sortie : l'ordre complet est RELU DEPUIS LA BASE (lignes,
+            // valorisation, signatures). Le détenteur/fonction prévus par la
+            // DEMANDE liée sont repris quand l'ordre ne les porte pas encore
+            // (le détenteur n'est définitivement saisi qu'à la remise).
+            const chargerBonSortie = async () => {
+              if (!piece?.documentId) throw new Error("Sortie introuvable.")
+              const sorties = await fetchAllSortiesOrThrow()
+              const trouvee = sorties.find(
+                (s) =>
+                  s.id === piece.documentId ||
+                  s.reference === groupe.reference
+              )
+              if (!trouvee) throw new Error("Sortie introuvable.")
+              return {
+                ...trouvee,
+                detenteurNom: trouvee.detenteurNom || piece.detenteur || "",
+                detenteurFonction:
+                  trouvee.detenteurFonction || piece.detenteurFonction || "",
+              }
+            }
+            const genererBonPdf = async (action: "download" | "preview") => {
+              setBusyDoc("pdf")
+              setErreurDoc("")
+              try {
+                await genererPdfBonSortie(
+                  modeleBonSortie(await chargerBonSortie()),
+                  action
+                )
+              } catch {
+                setErreurDoc("Génération du PDF impossible.")
+              } finally {
+                setBusyDoc("")
+              }
+            }
+            const genererBonExcel = async () => {
+              setBusyDoc("excel")
+              setErreurDoc("")
+              try {
+                await genererExcelBonSortie(
+                  modeleBonSortie(await chargerBonSortie())
+                )
+              } catch {
+                setErreurDoc("Génération du fichier Excel impossible.")
+              } finally {
+                setBusyDoc("")
+              }
+            }
             // PORTAL : la modale est rendue sur `document.body`. Dans la carte
             // `.cm-panel`, le `backdrop-filter` crée un bloc conteneur qui
             // réduisait le `position: fixed` à la carte — la fiche s'ouvrait
@@ -326,7 +460,7 @@ export function Movements() {
                     <div>
                       <h3 className="text-lg text-card-foreground flex items-center gap-2">
                         <ArrowUpDown className="h-5 w-5 text-primary" />
-                        Détails — <span className="font-mono">{movement.reference}</span>
+                        Détails — <span className="font-mono">{groupe.reference}</span>
                       </h3>
                       <p className="text-sm text-muted-foreground mt-1">
                         {estArrivee
@@ -347,17 +481,26 @@ export function Movements() {
                     {/* Trace de traçabilité */}
                     <div className="grid gap-4 sm:grid-cols-2">
                       {[
-                        { label: "Type", value: movement.type },
-                        { label: "Action", value: movement.action },
-                        { label: "Agent", value: movement.agent },
+                        { label: "Type", value: groupe.type },
+                        { label: "Dernière action", value: groupe.action },
+                        { label: "Agent", value: groupe.agent },
                         {
                           label: "Date / heure",
-                          value: `${movement.date}${movement.heure ? ` ${movement.heure}` : ""}`,
+                          value: `${groupe.date}${groupe.heure ? ` ${groupe.heure}` : ""}`,
                         },
-                        { label: "Statut", value: movement.statut },
-                        { label: "Matériel", value: movement.equipement },
-                        { label: "Quantité", value: String(movement.quantite) },
-                        { label: "Direction", value: movement.direction || "—" },
+                        { label: "Statut", value: groupe.statut },
+                        { label: "Matériel", value: groupe.equipement },
+                        { label: "Quantité", value: String(groupe.quantite) },
+                        { label: "Direction", value: groupe.direction || "—" },
+                        // Lien enregistré en base : la demande d'origine.
+                        ...(piece?.demandeReference
+                          ? [
+                              {
+                                label: "Demande liée",
+                                value: piece.demandeReference,
+                              },
+                            ]
+                          : []),
                       ].map((champ) => (
                         <div key={champ.label}>
                           <div className="text-sm text-muted-foreground mb-1">
@@ -368,16 +511,66 @@ export function Movements() {
                       ))}
                     </div>
 
-                    {movement.observations && (
+                    {groupe.traces[0]?.observations && (
                       <div>
                         <div className="text-sm text-muted-foreground mb-1">
                           Observations
                         </div>
                         <div className="text-card-foreground">
-                          {movement.observations}
+                          {groupe.traces[0]?.observations}
                         </div>
                       </div>
                     )}
+
+                    {/* Traces regroupées : la liste n'affiche qu'une ligne par
+                        pièce, le détail de chaque étape reste consultable ici. */}
+                    <div className="border-t border-border pt-4">
+                      <h4 className="text-base text-card-foreground mb-3">
+                        Traces ({groupe.traces.length})
+                      </h4>
+                      <div className="overflow-x-auto border border-border rounded-lg">
+                        <table className="w-full">
+                          <thead>
+                            <tr className="border-b border-border bg-muted/20">
+                              <th className="text-left py-2 px-3 text-xs text-muted-foreground">
+                                Action
+                              </th>
+                              <th className="text-left py-2 px-3 text-xs text-muted-foreground">
+                                Agent
+                              </th>
+                              <th className="text-left py-2 px-3 text-xs text-muted-foreground">
+                                Date / heure
+                              </th>
+                              <th className="text-left py-2 px-3 text-xs text-muted-foreground">
+                                Statut
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {groupe.traces.map((trace) => (
+                              <tr
+                                key={trace.id}
+                                className="border-b border-border last:border-b-0"
+                              >
+                                <td className="py-2 px-3 text-sm text-card-foreground">
+                                  {trace.action}
+                                </td>
+                                <td className="py-2 px-3 text-sm text-card-foreground">
+                                  {trace.agent}
+                                </td>
+                                <td className="py-2 px-3 text-sm text-card-foreground">
+                                  {trace.date}
+                                  {trace.heure ? ` ${trace.heure}` : ""}
+                                </td>
+                                <td className="py-2 px-3 text-sm text-card-foreground">
+                                  {trace.statut}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
 
                     {/* Pièce liée */}
                     {piece ? (
@@ -450,7 +643,52 @@ export function Movements() {
                     )}
                   </div>
 
-                  <div className="flex justify-end p-6 border-t border-border sticky bottom-0 bg-card">
+                  <div className="flex flex-wrap items-center justify-end gap-2 p-6 border-t border-border sticky bottom-0 bg-card">
+                    {erreurDoc && (
+                      <span className="mr-auto text-xs text-red-600 dark:text-red-400">
+                        {erreurDoc}
+                      </span>
+                    )}
+                    {/* Bon de sortie de la pièce liée : PDF et Excel. */}
+                    {!estArrivee && piece?.documentId && (
+                      <>
+                        <button
+                          onClick={() => genererBonPdf("preview")}
+                          disabled={busyDoc !== ""}
+                          className="inline-flex items-center gap-2 px-3 py-2 text-sm border border-border rounded-lg hover:bg-muted disabled:opacity-50 transition-colors"
+                          title="Ouvrir le bon de sortie en PDF"
+                        >
+                          {busyDoc === "pdf" ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <FileDown className="h-4 w-4" />
+                          )}
+                          Voir PDF
+                        </button>
+                        <button
+                          onClick={() => genererBonPdf("download")}
+                          disabled={busyDoc !== ""}
+                          className="inline-flex items-center gap-2 px-3 py-2 text-sm border border-border rounded-lg hover:bg-muted disabled:opacity-50 transition-colors"
+                          title="Télécharger le bon de sortie en PDF"
+                        >
+                          <Download className="h-4 w-4" />
+                          Télécharger PDF
+                        </button>
+                        <button
+                          onClick={genererBonExcel}
+                          disabled={busyDoc !== ""}
+                          className="inline-flex items-center gap-2 px-3 py-2 text-sm border border-border rounded-lg hover:bg-muted disabled:opacity-50 transition-colors"
+                          title="Exporter le bon de sortie en classeur Excel"
+                        >
+                          {busyDoc === "excel" ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <FileSpreadsheet className="h-4 w-4" />
+                          )}
+                          Exporter Excel
+                        </button>
+                      </>
+                    )}
                     <button
                       onClick={() => setShowDetails(null)}
                       className="px-4 py-2 text-sm border border-border rounded-lg hover:bg-muted transition-colors"

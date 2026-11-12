@@ -1,12 +1,29 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import {
   DetailEntreeTraitee,
   ListeEntreesTraitees,
   PiecesEnAttente,
 } from "./MaterialEntry";
 import { ENTREE_ADMIN_VIDE, type EntreeRecord } from "../lib/movements";
+
+// Le PDF est généré par le même module que l'Ordre d'entrée : on l'observe
+// sans écrire de fichier pendant les tests.
+const pdfOrdreEntree = vi.hoisted(() => ({
+  generer: vi.fn(async () => undefined),
+}));
+const excelOrdreEntree = vi.hoisted(() => ({
+  generer: vi.fn(async () => undefined),
+}));
+vi.mock("../lib/ordreDocument", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/ordreDocument")>();
+  return {
+    ...actual,
+    genererPdfOrdreEntree: pdfOrdreEntree.generer,
+    genererExcelOrdreEntree: excelOrdreEntree.generer,
+  };
+});
 
 afterEach(cleanup);
 
@@ -163,8 +180,11 @@ describe("Liste des pièces en attente — écran « rien à signer »", () => {
     expect(screen.queryByText(/apposez/i)).toBeNull();
     expect(screen.queryByText(/Valider/i)).toBeNull();
     const boutons = screen.getAllByRole("button");
-    expect(boutons).toHaveLength(1);
+    expect(boutons).toHaveLength(4);
     expect(boutons[0].textContent).toContain("Retour à la liste");
+    expect(boutons[1].textContent).toContain("PDF");
+    expect(boutons[2].textContent).toContain("Voir PDF");
+    expect(boutons[3].textContent).toContain("Excel");
   });
 
   it("comportement identique pour les autres rôles (magasinier, dépositaire)", () => {
@@ -197,7 +217,8 @@ describe("Liste des pièces en attente — écran « rien à signer »", () => {
       fireEvent.click(ligne);
       expect(screen.getByText(/Bon de livraison BL-2026-0042/)).toBeTruthy();
       expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
-      expect(screen.getAllByRole("button")).toHaveLength(1);
+      // Retour à la liste + exports PDF/Excel : aucune action de signature.
+      expect(screen.getAllByRole("button")).toHaveLength(4);
       expect(role).toBeTruthy();
 
       unmount();
@@ -234,6 +255,41 @@ describe("Liste des pièces en attente — écran « rien à signer »", () => {
     expect(screen.getByText(/Bon de livraison BL-2026-0042/)).toBeTruthy();
     expect(screen.getByText("Circuit de signatures")).toBeTruthy();
     expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
-    expect(screen.getAllByRole("button")).toHaveLength(1);
+    // Seulement « Retour à la liste » et les exports PDF/Excel.
+    expect(screen.getAllByRole("button")).toHaveLength(4);
+  });
+
+  it("exporte la fiche consultée en PDF, avec ses lignes réelles", async () => {
+    pdfOrdreEntree.generer.mockClear();
+    render(
+      <DetailEntreeTraitee entree={entreeLogistique} onRetour={() => {}} />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "PDF" }));
+
+    await waitFor(() =>
+      expect(pdfOrdreEntree.generer).toHaveBeenCalledTimes(1)
+    );
+    const [modele, action] = pdfOrdreEntree.generer.mock.calls[0];
+    expect(modele.reference).toBe("ENT-2026-004");
+    expect(modele.lignes).toHaveLength(2);
+    expect(modele.lignes[0].designation).toBe("Clavier AZERTY");
+    expect(action).toBe("download");
+  });
+
+  it("exporte la fiche consultée en Excel, avec ses lignes réelles", async () => {
+    excelOrdreEntree.generer.mockClear();
+    render(
+      <DetailEntreeTraitee entree={entreeLogistique} onRetour={() => {}} />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Excel" }));
+
+    await waitFor(() =>
+      expect(excelOrdreEntree.generer).toHaveBeenCalledTimes(1)
+    );
+    const [modele] = excelOrdreEntree.generer.mock.calls[0];
+    expect(modele.reference).toBe("ENT-2026-004");
+    expect(modele.lignes).toHaveLength(2);
   });
 });

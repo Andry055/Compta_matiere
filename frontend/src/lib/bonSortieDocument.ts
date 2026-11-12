@@ -1,5 +1,6 @@
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
+import ExcelJS from "exceljs";
 import { SortieRecord } from "./movements";
 import { nombreEnLettresFr, arrondirAriary } from "./nombreEnLettres";
 
@@ -561,4 +562,222 @@ export async function genererPdfBonSortie(
   } else {
     doc.save(nomFichier);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Génération du classeur Excel (.xlsx) — bon de sortie / garde-réception
+// ---------------------------------------------------------------------------
+
+/**
+ * Génère le même bon de sortie au format classeur Excel : A4 portrait,
+ * en-tête ministère, identification de l'ordre, lignes valorisées, totaux,
+ * signatures et bloc garde-réception. Le classeur est directement imprimable.
+ */
+export async function genererExcelBonSortie(
+  bon: BonSortieDocument
+): Promise<void> {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = "AssetTrack";
+  wb.created = new Date();
+  const ws = wb.addWorksheet("Bon de sortie", {
+    pageSetup: { paperSize: 9, orientation: "portrait", fitToPage: true },
+  });
+
+  const nbColonnes = 6;
+  ws.columns = [
+    { width: 6 },
+    { width: 30 },
+    { width: 12 },
+    { width: 8 },
+    { width: 15 },
+    { width: 16 },
+  ];
+
+  const bordure = {
+    top: { style: "thin" as const },
+    left: { style: "thin" as const },
+    bottom: { style: "thin" as const },
+    right: { style: "thin" as const },
+  };
+
+  const fusionTexte = (
+    ligne: number,
+    valeur: string,
+    options: { bold?: boolean; size?: number; aligne?: "left" | "center" } = {}
+  ) => {
+    ws.mergeCells(ligne, 1, ligne, nbColonnes);
+    const cell = ws.getCell(ligne, 1);
+    cell.value = valeur;
+    cell.font = { bold: options.bold ?? false, size: options.size ?? 9 };
+    cell.alignment = { horizontal: options.aligne ?? "center", wrapText: true };
+  };
+
+  let ligne = 1;
+  fusionTexte(ligne, "RÉPUBLIQUE DE MADAGASCAR", { bold: true, size: 9 });
+  ligne += 1;
+  fusionTexte(ligne, "MINISTÈRE DE L'ÉCONOMIE ET DES FINANCES", { size: 9 });
+  ligne += 2;
+  fusionTexte(ligne, "BON DE SORTIE / GARDE-RÉCEPTION", { bold: true, size: 14 });
+  ligne += 2;
+
+  const info: Array<[string, string, string, string]> = [
+    ["N° ordre", bon.reference, "Date de sortie", dateFr(bon.dateSortie)],
+    ["Direction", bon.direction, "Service", bon.service],
+    ["Justificatif", bon.justificatif, "Date de remise", dateFr(bon.dateRemise)],
+  ];
+  info.forEach(([label1, valeur1, label2, valeur2]) => {
+    const cellules: Array<[number, string, boolean]> = [
+      [1, label1, true],
+      [2, valeur1, false],
+      [4, label2, true],
+      [5, valeur2, false],
+    ];
+    cellules.forEach(([colonne, valeur, gras]) => {
+      const cell = ws.getCell(ligne, colonne);
+      cell.value = valeur || "—";
+      cell.font = { bold: gras, size: 8 };
+      cell.border = bordure;
+      cell.alignment = { vertical: "middle", wrapText: true };
+      cell.fill = gras
+        ? { type: "pattern", pattern: "solid", fgColor: { argb: "FFF1F5F9" } }
+        : undefined;
+    });
+    ws.mergeCells(ligne, 2, ligne, 3);
+    ws.mergeCells(ligne, 5, ligne, 6);
+    ligne += 1;
+  });
+
+  ligne += 1;
+
+  const entetes = ["#", "Désignation", "Nomenclature", "Qté", "P.U.", "Montant"];
+  entetes.forEach((titre, index) => {
+    const cell = ws.getCell(ligne, index + 1);
+    cell.value = titre;
+    cell.font = { bold: true, color: { argb: "FFFFFFFF" }, size: 8 };
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1E3A8A" } };
+    cell.alignment = { horizontal: "center", vertical: "middle" };
+    cell.border = bordure;
+  });
+  ligne += 1;
+
+  bon.lignes.forEach((item) => {
+    const valeurs: Array<string | number> = [
+      item.numero,
+      item.designation,
+      item.nomenclature || "—",
+      item.quantite,
+      item.valeurUnitaire != null ? nombrePdf(item.valeurUnitaire) : "—",
+      item.montant != null ? nombrePdf(item.montant) : "—",
+    ];
+    valeurs.forEach((valeur, index) => {
+      const cell = ws.getCell(ligne, index + 1);
+      cell.value = valeur;
+      cell.font = { size: 8 };
+      cell.border = bordure;
+      cell.alignment = {
+        vertical: "middle",
+        horizontal: index === 0 || index === 3 ? "center" : index >= 4 ? "right" : "left",
+        wrapText: index === 1,
+      };
+    });
+    ligne += 1;
+  });
+
+  const ligneTotaux = ligne;
+  ["", "TOTAUX", "", bon.totalQuantite, "", nombrePdf(bon.totalMontant)].forEach(
+    (valeur, index) => {
+      const cell = ws.getCell(ligneTotaux, index + 1);
+      cell.value = valeur;
+      cell.font = { bold: true, size: 8 };
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF1F5F9" } };
+      cell.border = bordure;
+      cell.alignment = {
+        horizontal: index === 3 ? "center" : index >= 5 ? "right" : "left",
+      };
+    }
+  );
+  ligne += 2;
+
+  if (bon.montantEnLettres) {
+    fusionTexte(ligne, `Arrêté à la somme de : ${bon.montantEnLettres}`, {
+      size: 9,
+      aligne: "left",
+      bold: true,
+    });
+    ligne += 2;
+  }
+
+  // Signatures : trois colonnes.
+  const colonnesSignature = [1, 3, 5];
+  bon.signataires.forEach((signataire, index) => {
+    const colonne = colonnesSignature[index] ?? 1;
+    ws.mergeCells(ligne, colonne, ligne, colonne + 1);
+    const titre = ws.getCell(ligne, colonne);
+    titre.value = signataire.role;
+    titre.font = { bold: true, size: 8 };
+    titre.border = bordure;
+    titre.alignment = { horizontal: "center", wrapText: true };
+
+    ws.mergeCells(ligne + 1, colonne, ligne + 1, colonne + 1);
+    const nom = ws.getCell(ligne + 1, colonne);
+    nom.value = signataire.signe
+      ? `${signataire.nom || "—"} — signé le ${dateFr(signataire.date)}`
+      : "En attente de signature";
+    nom.font = { size: 8 };
+    nom.border = bordure;
+    nom.alignment = { horizontal: "center", wrapText: true };
+
+    ws.mergeCells(ligne + 2, colonne, ligne + 2, colonne + 1);
+    const zone = ws.getCell(ligne + 2, colonne);
+    zone.value = "";
+    zone.border = bordure;
+    ws.getRow(ligne + 2).height = 34;
+  });
+  ligne += 4;
+
+  fusionTexte(ligne, "GARDE-RÉCEPTION — REPRISE PAR LE DÉTENTEUR", {
+    bold: true,
+    size: 9,
+    aligne: "left",
+  });
+  ligne += 1;
+  fusionTexte(
+    ligne,
+    `Nom : ${bon.detenteur.nom || "—"}    Fonction : ${
+      bon.detenteur.fonction || "—"
+    }${bon.detenteur.mandataire ? `    Mandataire : ${bon.detenteur.mandataire}` : ""}`,
+    { size: 8, aligne: "left" }
+  );
+  ligne += 1;
+  fusionTexte(ligne, `Date : ${dateFr(bon.detenteur.date)}`, {
+    size: 8,
+    aligne: "left",
+  });
+  ligne += 2;
+  fusionTexte(ligne, "Signature du détenteur", { size: 8, aligne: "left" });
+  ws.getRow(ligne + 1).height = 34;
+  ligne += 3;
+
+  fusionTexte(ligne, bon.clause, { size: 8, aligne: "left" });
+
+  ws.pageSetup.printArea = `A1:F${ligne}`;
+  ws.pageSetup.margins = {
+    left: 0.6,
+    right: 0.6,
+    top: 0.6,
+    bottom: 0.6,
+    header: 0.2,
+    footer: 0.2,
+  };
+
+  const buffer = await wb.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+  const url = URL.createObjectURL(blob);
+  const lien = document.createElement("a");
+  lien.href = url;
+  lien.download = `Bon_sortie_${bon.reference.replace(/[^\w-]/g, "")}.xlsx`;
+  lien.click();
+  URL.revokeObjectURL(url);
 }

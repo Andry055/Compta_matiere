@@ -1,6 +1,15 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Message } from "./ui/message";
-import { Settings as SettingsIcon, Key, Shield, Database, Bell, Palette, Globe, Save, AlertCircle } from "lucide-react"
+import { Settings as SettingsIcon, Key, Shield, Database, Bell, Palette, Globe, Save, AlertCircle, Loader2 } from "lucide-react"
+import {
+  PARAMETRES_PAR_DEFAUT,
+  changerMotDePasse,
+  enregistrerParametres,
+  fetchParametres,
+  messageErreurParametres,
+  type CleParametres,
+} from "../lib/parametres"
+import { appliquerTheme, themeDepuisValeurApi } from "../lib/theme"
 
 interface SettingsSection {
   id: string
@@ -42,9 +51,22 @@ const settingsSections: SettingsSection[] = [
   }
 ]
 
+/** Champs enregistrés par section (une section = un PUT partiel). */
+const CHAMPS_PAR_SECTION: Record<string, CleParametres[]> = {
+  security: ["passwordExpiry", "sessionTimeout", "twoFactorEnabled"],
+  system: ["backupFrequency", "logLevel", "maxFileSize", "maintenanceMode"],
+  notifications: ["emailNotifications", "pushNotifications", "smsNotifications", "alertThreshold"],
+  appearance: ["theme", "language", "dateFormat", "timezone"],
+  general: ["companyName", "companyEmail", "supportEmail", "maxUsers"],
+}
+
 export function Settings() {
   const [activeSection, setActiveSection] = useState("security")
   const [showMobileMenu, setShowMobileMenu] = useState(false)
+  // Valeurs persistées en base (GET /api/parametre-systeme au chargement).
+  const [chargement, setChargement] = useState(true)
+  const [enregistrement, setEnregistrement] = useState(false)
+  const [retour, setRetour] = useState<{ variante: "success" | "danger"; texte: string } | null>(null)
   const [formData, setFormData] = useState({
     // Security settings
     currentPassword: "",
@@ -79,16 +101,122 @@ export function Settings() {
     maxUsers: "100"
   })
 
+  // Lecture des paramètres en base : le formulaire reflète le serveur.
+  useEffect(() => {
+    let actif = true
+    setChargement(true)
+    fetchParametres()
+      .then((parametres) => {
+        if (actif) setFormData((prev) => ({ ...prev, ...parametres }))
+      })
+      .catch((err) => {
+        if (actif) {
+          setRetour({
+            variante: "danger",
+            texte: `Paramètres non chargés depuis le serveur : ${messageErreurParametres(err)}`,
+          })
+        }
+      })
+      .finally(() => {
+        if (actif) setChargement(false)
+      })
+    return () => {
+      actif = false
+    }
+  }, [])
+
   const handleInputChange = (field: string, value: string | boolean) => {
     setFormData(prev => ({
       ...prev,
       [field]: value
     }))
+    setRetour(null)
+    // Apparence : le thème s'applique immédiatement (aperçu réel), puis est
+    // enregistré en base avec le reste de la section au clic sur Sauvegarder.
+    if (field === "theme") {
+      appliquerTheme(themeDepuisValeurApi(String(value)))
+    }
   }
 
-  const handleSave = (section: string) => {
-    console.log(`Saving ${section} settings:`, formData)
-    alert(`Paramètres ${section} sauvegardés!`)
+  /**
+   * Enregistre la section affichée en base.
+   *
+   * Sécurité : si les champs de mot de passe sont renseignés, le mot de passe
+   * est changé d'abord (route native Strapi, l'ancien est vérifié côté serveur),
+   * puis les paramètres de sécurité sont enregistrés.
+   */
+  const handleSave = async (section: string) => {
+    if (enregistrement || chargement) return
+
+    const motDePasseSaisi = Boolean(
+      formData.currentPassword || formData.newPassword || formData.confirmPassword
+    )
+    if (section === "security" && motDePasseSaisi) {
+      if (!formData.currentPassword || !formData.newPassword || !formData.confirmPassword) {
+        setRetour({
+          variante: "danger",
+          texte: "Renseignez les trois champs de mot de passe, ou aucun.",
+        })
+        return
+      }
+      if (formData.newPassword !== formData.confirmPassword) {
+        setRetour({
+          variante: "danger",
+          texte: "La confirmation ne correspond pas au nouveau mot de passe.",
+        })
+        return
+      }
+      if (formData.newPassword.length < 6) {
+        setRetour({
+          variante: "danger",
+          texte: "Le nouveau mot de passe doit contenir au moins 6 caractères.",
+        })
+        return
+      }
+    }
+
+    setEnregistrement(true)
+    setRetour(null)
+    try {
+      if (section === "security" && motDePasseSaisi) {
+        await changerMotDePasse(
+          formData.currentPassword,
+          formData.newPassword,
+          formData.confirmPassword
+        )
+        setFormData((prev) => ({
+          ...prev,
+          currentPassword: "",
+          newPassword: "",
+          confirmPassword: "",
+        }))
+      }
+
+      const champs = CHAMPS_PAR_SECTION[section] ?? []
+      const patch: Partial<typeof PARAMETRES_PAR_DEFAUT> = {}
+      for (const champ of champs) {
+        const valeur = formData[champ]
+        if (typeof valeur === "string" || typeof valeur === "number" || typeof valeur === "boolean") {
+          ;(patch as Record<string, unknown>)[champ] = valeur
+        }
+      }
+      const enregistres = await enregistrerParametres(patch)
+      setFormData((prev) => ({ ...prev, ...enregistres }))
+      if (section === "appearance") {
+        appliquerTheme(themeDepuisValeurApi(enregistres.theme))
+      }
+      setRetour({
+        variante: "success",
+        texte:
+          section === "security" && motDePasseSaisi
+            ? "Mot de passe modifié et paramètres de sécurité enregistrés."
+            : "Paramètres enregistrés.",
+      })
+    } catch (err) {
+      setRetour({ variante: "danger", texte: messageErreurParametres(err) })
+    } finally {
+      setEnregistrement(false)
+    }
   }
 
   const renderSecuritySettings = () => (
@@ -507,16 +635,35 @@ export function Settings() {
                 <h3 className="text-lg text-card-foreground">
                   {settingsSections.find(s => s.id === activeSection)?.name}
                 </h3>
-                <button 
+                <button
                   onClick={() => handleSave(activeSection)}
-                  className="inline-flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors text-sm"
+                  disabled={enregistrement || chargement}
+                  className="inline-flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors text-sm disabled:opacity-60 disabled:cursor-not-allowed"
                 >
-                  <Save className="h-4 w-4" />
-                  Sauvegarder
+                  {enregistrement ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Save className="h-4 w-4" />
+                  )}
+                  {enregistrement ? "Enregistrement…" : "Sauvegarder"}
                 </button>
               </div>
             </div>
-            <div className="p-4 sm:p-6">
+            <div className="p-4 sm:p-6 space-y-4">
+              {chargement ? (
+                <p className="text-sm text-muted-foreground flex items-center gap-2">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Chargement des paramètres depuis le serveur…
+                </p>
+              ) : null}
+              {retour ? (
+                <Message
+                  variant={retour.variante}
+                  title={retour.variante === "success" ? "Enregistré" : "Échec"}
+                >
+                  {retour.texte}
+                </Message>
+              ) : null}
               {renderContent()}
             </div>
           </div>

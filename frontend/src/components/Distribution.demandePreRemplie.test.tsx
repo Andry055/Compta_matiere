@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Distribution } from "./Distribution";
 import type { DemandeRecord } from "@/lib/demandes";
+import { creerSortie } from "@/lib/api";
 
 /**
  * ÉTAPE 3 « ouverte » : le dépositaire clique sur « Créer l'ordre de sortie »
@@ -179,6 +180,22 @@ describe("Distribution — demande transformée en ordre de sortie prérempli", 
     // le bouton de création est DÉSACTIVÉ seulement si un blocage subsiste.
     expect(screen.queryByText(/Une destination est obligatoire/i)).toBeNull();
     expect(screen.queryByText(/Création impossible en l'état/i)).toBeNull();
+    // L'onglet affiche aussi la liste des demandes (Message en role="status") :
+    // on cible le verrou du formulaire parmi les régions de statut.
+    expect(
+      (await screen.findAllByRole("status")).some((region) =>
+        /informations ne sont pas modifiables/i.test(region.textContent || "")
+      )
+    ).toBe(true);
+    expect((screen.getByLabelText(/Date de sortie/) as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText(/Pièce justificative/) as HTMLTextAreaElement).disabled).toBe(true);
+    expect((screen.getByLabelText(/Bénéficiaire/) as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText(/Demande liée/) as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByPlaceholderText(/Commencez à taper pour rechercher un matériel/i) as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText(/^Quantité/) as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText(/Observations \(optionnel\)/) as HTMLTextAreaElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: /Ajouter une ligne/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /Réinitialiser/i }) as HTMLButtonElement).disabled).toBe(true);
     expect(
       (screen.getByRole("button", { name: /Créer l'ordre de sortie/i }) as HTMLButtonElement).disabled
     ).toBe(false);
@@ -202,6 +219,9 @@ describe("Distribution — demande transformée en ordre de sortie prérempli", 
         ).disabled
       ).toBe(false)
     );
+    fireEvent.change(screen.getByLabelText(/Observations \(optionnel\)/), {
+      target: { value: "Livrer avec précaution" },
+    });
     fireEvent.click(
       screen.getByRole("button", { name: /Créer l'ordre de sortie/i })
     );
@@ -214,6 +234,44 @@ describe("Distribution — demande transformée en ordre de sortie prérempli", 
     expect(payloadCapture.lignes).toHaveLength(1);
     expect(payloadCapture.lignes[0].materiel_id).toBe("mat-1");
     expect(payloadCapture.lignes[0].quantite).toBe(2);
+    expect(payloadCapture.lignes[0].observations).toBe("Livrer avec précaution");
+  });
+
+  it("redirige vers les ordres si le serveur signale un ordre déjà créé pour cette demande", async () => {
+    vi.mocked(creerSortie).mockRejectedValueOnce({
+      response: {
+        status: 409,
+        status: 409,
+        data: {
+          error: {
+            message:
+              "Un ordre de sortie existe déjà pour cette demande (SOR-2026-042) : une demande ne porte qu'un seul ordre.",
+          },
+        },
+      },
+    });
+
+    render(<Distribution initialDemande={DEMANDE_APPROUVEE} />);
+    const bouton = await screen.findByRole("button", {
+      name: /Créer l'ordre de sortie/i,
+    });
+    await waitFor(() =>
+      expect(
+        (screen.getByLabelText(/Demande liée/) as HTMLInputElement).value
+      ).toBe("DEM-2026-020")
+    );
+    await waitFor(() => expect((bouton as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(bouton);
+
+    const ongletOrdres = await screen.findByRole("tab", {
+      name: /Ordres de sortie/i,
+    });
+    await waitFor(() =>
+      expect(ongletOrdres.getAttribute("data-state")).toBe("active")
+    );
+    expect(
+      await screen.findByText(/SOR-2026-042.*une demande ne porte qu'un seul ordre/i)
+    ).toBeTruthy();
   });
 
   it("un organigramme inconnu retombe sur le bénéficiaire (le demandeur)", async () => {

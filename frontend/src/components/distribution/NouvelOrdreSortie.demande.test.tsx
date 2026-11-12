@@ -9,18 +9,20 @@ const mockDemandes = [
 ];
 
 let mockDemandesPourLiaison: any[] | null = [];
+let mockDemandesDetail: any = { ok: true, demandes: [] };
 let payloadCapture: any = null;
 
 vi.mock("@/lib/demandes", () => ({
   fetchDemandesPourLiaison: vi.fn(async () => mockDemandesPourLiaison),
+  fetchDemandesDetail: vi.fn(async () => mockDemandesDetail),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
   return {
     ...actual,
-    fetchDirections: vi.fn(async () => [{ id: "dir-1", nom: "Direction Info" }]),
-    fetchServices: vi.fn(async () => [{ id: "ser-1", nom: "Service Dev", directionId: "dir-1" }]),
+    fetchDirections: vi.fn(async () => [{ documentId: "dir-1", nom: "Direction Info" }]),
+    fetchServices: vi.fn(async () => [{ documentId: "ser-1", nom: "Service Dev", directionId: "dir-1" }]),
     creerSortie: vi.fn(async (payload) => {
       payloadCapture = payload;
       return { reference: "SOR-2026-999" };
@@ -41,9 +43,99 @@ vi.mock("@/lib/useMaterialsLive", () => ({
 afterEach(() => {
   cleanup();
   payloadCapture = null;
+  mockDemandesDetail = { ok: true, demandes: [] };
 });
 
 describe("NouvelOrdreSortie — Demande liée facultative", () => {
+  it("laisse modifiable un nouvel ordre créé sans demande préremplie", async () => {
+    mockDemandesPourLiaison = mockDemandes;
+    render(
+      <NouvelOrdreSortie
+        userRole="depositaire"
+        onSuccess={vi.fn()}
+        onError={vi.fn()}
+      />
+    );
+
+    expect((await screen.findByLabelText(/Date de sortie/)).hasAttribute("disabled")).toBe(false);
+    expect(screen.getByRole("button", { name: /Ajouter une ligne/i }).hasAttribute("disabled")).toBe(false);
+    expect(screen.getByRole("button", { name: /Réinitialiser/i }).hasAttribute("disabled")).toBe(false);
+  });
+
+  it("n'envoie pas de nouvel ordre si la demande a déjà un ordre associé", async () => {
+    mockDemandesPourLiaison = mockDemandes;
+    mockDemandesDetail = {
+      ok: true,
+      demandes: [
+        {
+          id: 1,
+          documentId: "doc-dem-1",
+          reference: "DEM-2026-001",
+          date: "2026-11-06",
+          lignes: [
+            {
+              categorie: "Informatique",
+              materiel: "Ecran 27 pouces",
+              quantite: 1,
+              motif: "Test",
+              materielDocumentId: "mat-1",
+            },
+          ],
+          priorite: "Normal",
+          statut: "Validée",
+          direction: "Direction Info",
+          service: "Service Dev",
+          demandeur: "Test Demandeur",
+          sortieDocumentId: "sortie-existante",
+          sortieReference: "SOR-2026-007",
+        },
+      ],
+    };
+    const onError = vi.fn();
+
+    render(
+      <NouvelOrdreSortie
+        userRole="depositaire"
+        onSuccess={vi.fn()}
+        onError={onError}
+        initialDemande={{
+          id: 1,
+          documentId: "doc-dem-1",
+          reference: "DEM-2026-001",
+          date: "2026-11-06",
+          lignes: [
+            {
+              categorie: "Informatique",
+              materiel: "Ecran 27 pouces",
+              quantite: 1,
+              motif: "Test",
+              materielDocumentId: "mat-1",
+            },
+          ],
+          priorite: "Normal",
+          statut: "Validée",
+          direction: "Direction Info",
+          service: "Service Dev",
+          demandeur: "Test Demandeur",
+        }}
+      />
+    );
+
+    await waitFor(() =>
+      expect((screen.getByLabelText(/Demande liée/) as HTMLInputElement).value).toBe("DEM-2026-001")
+    );
+    const bouton = screen.getByRole("button", { name: /Créer l'ordre de sortie/i });
+    await waitFor(() => expect((bouton as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(bouton);
+
+    await waitFor(() =>
+      expect(onError).toHaveBeenCalledWith(
+        expect.stringContaining("SOR-2026-007")
+      )
+    );
+    expect(payloadCapture).toBeNull();
+  });
+
   it("initialise le champ à vide et le désactive si la liste des demandes est vide", async () => {
     mockDemandesPourLiaison = [];
     render(

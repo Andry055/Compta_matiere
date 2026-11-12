@@ -68,5 +68,6 @@ describe("Cloche — notification de transfert", () => {
     await waitFor(() =>
       expect(screen.queryByText(/Nouveau transfert TRF-2026-002/)).toBeNull()
     );
+    expect(screen.getByTitle("Mes notifications").textContent).toContain("3");
   });
 });

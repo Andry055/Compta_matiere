@@ -245,7 +245,10 @@ export function EspaceMagasinierSorties() {
                 lectureSeule={onglet === "traites"}
                 onSuccess={apresSignature}
                 onRejetee={apresRejet}
-                onError={(message) => toast.error(message)}
+                onError={(message) => {
+                  toast.error(message);
+                  void refresh();
+                }}
               />
             ))}
           </ul>

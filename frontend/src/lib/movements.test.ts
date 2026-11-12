@@ -54,6 +54,12 @@ const sortieStatutNonEffecute: SortieRecord = {
   ...sortieComplete,
   id: "SORT-004",
   reference: "SORT-2025-004",
+  statut: "Demandée",
+};
+const sortieValidee: SortieRecord = {
+  ...sortieComplete,
+  id: "SORT-005",
+  reference: "SORT-2025-005",
   statut: "Validée",
 };
 
@@ -211,10 +217,15 @@ describe("sortiesRéceptionnables", () => {
     expect(refs).not.toContain("SORT-2025-003");
   });
 
-  it("une sortie dont le statut n'est pas « Sortie effectuée » n'apparaît pas", () => {
+  it("une sortie qui n'est pas encore validée n'apparaît pas", () => {
     const resultat = sortiesRéceptionnables(sorties, userDepositaireDRH);
     const refs = resultat.map((s) => s.reference);
     expect(refs).not.toContain("SORT-2025-004");
+  });
+
+  it("une sortie validée avec trois signatures apparaît avant la réception physique", () => {
+    const resultat = sortiesRéceptionnables([sortieValidee], userDepositaireDRH);
+    expect(resultat).toEqual([sortieValidee]);
   });
 
   it("un utilisateur non dépositaire ni demandeur obtient une liste vide", () => {
@@ -403,13 +414,13 @@ describe("sortiesRéceptionnables — direction (identifiant stable)", () => {
     expect(resultat).toHaveLength(0);
   });
 
-  it("exclut une sortie dont le statut n'est pas « Sortie effectuée »", () => {
+  it("inclut une sortie validée avec trois signatures avant la réception physique", () => {
     const resultat = sortiesRéceptionnables(
       [{ ...sortieDirectionDAF, statut: "Validée" }],
       userDepositaireDAF,
       receptionsVides
     );
-    expect(resultat).toHaveLength(0);
+    expect(resultat).toHaveLength(1);
   });
 
   it("exclut une sortie dont le reliquat est nul", () => {

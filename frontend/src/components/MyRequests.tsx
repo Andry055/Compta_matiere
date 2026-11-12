@@ -16,7 +16,11 @@ import {
   Save,
   RotateCcw,
   XCircle,
+  FileText,
+  FileDown,
+  FileSpreadsheet,
 } from "lucide-react";
+import { toast } from "sonner";
 import { User } from "../App";
 import {
   DemandeRecord,
@@ -42,6 +46,7 @@ import {
 } from "../lib/demandes";
 import { Message } from "./ui/message";
 import { useMaterialsLive } from "../lib/useMaterialsLive";
+import { genererExcelDemande, genererPdfDemande } from "../lib/demandeDocument";
 import type { MaterialOption } from "../lib/api";
 
 interface MyRequestsProps {
@@ -49,6 +54,9 @@ interface MyRequestsProps {
   /** Ouvre directement le détail (lien « Demande associée » venu de Sorties) */
   detailRequestId?: number;
   onDetailConsumed?: () => void;
+  /** Ouvre directement le détail ciblé depuis une notification de la cloche. */
+  demandeCibleId?: string;
+  onDemandeCibleConsumed?: () => void;
 }
 
 type FormStep = "form" | "resume";
@@ -61,6 +69,14 @@ const EMPTY_LIGNE: DemandeLigne = {
   detenteur: "",
   materielDocumentId: undefined,
 };
+
+/**
+ * Libellé « Nom, Fonction » recopié dans la colonne Détenteur des lignes
+ * quand le détenteur global est renseigné.
+ */
+function composerDetenteur(d: { nom: string; fonction: string }): string {
+  return [d.nom.trim(), d.fonction.trim()].filter(Boolean).join(", ");
+}
 
 /**
  * Extrait le message d'erreur renvoyé par l'API Strapi.
@@ -96,6 +112,8 @@ export function MyRequests({
   user,
   detailRequestId,
   onDetailConsumed,
+  demandeCibleId,
+  onDemandeCibleConsumed,
 }: MyRequestsProps) {
   const [searchTerm, setSearchTerm] = useState("");
   const [searchOpen, setSearchOpen] = useState(true);
@@ -154,6 +172,9 @@ export function MyRequests({
 
   // Détail / timeline
   const [detailDemande, setDetailDemande] = useState<DemandeRecord | null>(null);
+  const [exportDemandeEnCours, setExportDemandeEnCours] = useState<
+    "pdf" | "apercu" | "excel" | null
+  >(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -222,6 +243,14 @@ export function MyRequests({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detailRequestId]);
 
+  useEffect(() => {
+    if (!demandeCibleId || dataOrigin === "chargement") return;
+    const target = demandes.find((d) => d.documentId === demandeCibleId);
+    if (target) setDetailDemande(target);
+    onDemandeCibleConsumed?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [demandeCibleId, demandes, dataOrigin]);
+
   const stats = getStatsDemandes(demandes);
 
   const filtered = useMemo(() => {
@@ -260,7 +289,34 @@ export function MyRequests({
     setShowForm(true);
   };
 
-  const addLigne = () => setLignes((prev) => [...prev, { ...EMPTY_LIGNE }]);
+  const addLigne = () =>
+    setLignes((prev) => [
+      ...prev,
+      // Une nouvelle ligne hérite du détenteur déjà saisi en en-tête.
+      { ...EMPTY_LIGNE, detenteur: composerDetenteur(detenteur) },
+    ]);
+
+  /**
+   * Détenteur de l'en-tête → colonne « Détenteur » des lignes.
+   * Les lignes vides (ou encore synchronisées avec l'en-tête) suivent la
+   * saisie ; une valeur tapée manuellement sur une ligne est conservée.
+   */
+  const mettreAJourDetenteur = (
+    champ: "nom" | "fonction" | "im" | "port",
+    valeur: string
+  ) => {
+    const avant = composerDetenteur(detenteur);
+    const suivant = { ...detenteur, [champ]: valeur };
+    const apres = composerDetenteur(suivant);
+    setDetenteur(suivant);
+    setLignes((prev) =>
+      prev.map((ligne) =>
+        !ligne.detenteur || ligne.detenteur === avant
+          ? { ...ligne, detenteur: apres }
+          : ligne
+      )
+    );
+  };
 
   const updateLigne = (index: number, patch: Partial<DemandeLigne>) =>
     setLignes((prev) =>
@@ -415,6 +471,29 @@ export function MyRequests({
         "Backend injoignable : la demande a été enregistrée localement, " +
           "mais elle n'est pas encore connue du serveur."
       );
+    }
+  };
+
+  /** Exports de la fiche affichée : PDF (téléchargement ou aperçu) / Excel. */
+  const exporterDemande = async (action: "pdf" | "apercu" | "excel") => {
+    if (!detailDemande || exportDemandeEnCours) return;
+    setExportDemandeEnCours(action);
+    try {
+      if (action === "excel") {
+        await genererExcelDemande(detailDemande);
+        toast.success("Classeur Excel de la demande exporté");
+      } else {
+        genererPdfDemande(detailDemande, action === "apercu" ? "preview" : "download");
+        toast.success(
+          action === "apercu"
+            ? "PDF de la demande ouvert dans un nouvel onglet"
+            : "PDF de la demande exporté"
+        );
+      }
+    } catch {
+      toast.error("Impossible de générer le document de la demande.");
+    } finally {
+      setExportDemandeEnCours(null);
     }
   };
 
@@ -907,10 +986,7 @@ export function MyRequests({
                             value={detenteur[champ.key]}
                             maxLength={champ.maxLength}
                             onChange={(e) =>
-                              setDetenteur((prev) => ({
-                                ...prev,
-                                [champ.key]: e.target.value,
-                              }))
+                              mettreAJourDetenteur(champ.key, e.target.value)
                             }
                             placeholder={champ.placeholder}
                             className="w-full px-3 py-2 border border-border rounded-lg bg-background text-sm focus:ring-2 focus:ring-ring"
@@ -1307,13 +1383,42 @@ export function MyRequests({
                       </span>
                     </div>
                   </div>
-                  <button
-                    onClick={() => setDetailDemande(null)}
-                    className="text-muted-foreground hover:text-foreground transition-colors"
-                    aria-label="Fermer"
-                  >
-                    <X className="h-5 w-5" />
-                  </button>
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <button
+                      onClick={() => void exporterDemande("pdf")}
+                      disabled={exportDemandeEnCours !== null}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs border border-border rounded-lg hover:bg-muted transition-colors disabled:opacity-50"
+                      title="Télécharger la demande en PDF"
+                    >
+                      <FileDown className="h-3.5 w-3.5" />
+                      {exportDemandeEnCours === "pdf" ? "PDF…" : "PDF"}
+                    </button>
+                    <button
+                      onClick={() => void exporterDemande("apercu")}
+                      disabled={exportDemandeEnCours !== null}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs border border-border rounded-lg hover:bg-muted transition-colors disabled:opacity-50"
+                      title="Afficher la demande en PDF dans un nouvel onglet"
+                    >
+                      <FileText className="h-3.5 w-3.5" />
+                      Voir PDF
+                    </button>
+                    <button
+                      onClick={() => void exporterDemande("excel")}
+                      disabled={exportDemandeEnCours !== null}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs border border-border rounded-lg hover:bg-muted transition-colors disabled:opacity-50"
+                      title="Télécharger la demande en classeur Excel (.xlsx)"
+                    >
+                      <FileSpreadsheet className="h-3.5 w-3.5" />
+                      {exportDemandeEnCours === "excel" ? "Excel…" : "Excel"}
+                    </button>
+                    <button
+                      onClick={() => setDetailDemande(null)}
+                      className="text-muted-foreground hover:text-foreground transition-colors ml-1"
+                      aria-label="Fermer"
+                    >
+                      <X className="h-5 w-5" />
+                    </button>
+                  </div>
                 </div>
 
                 <div className="p-6 space-y-6">

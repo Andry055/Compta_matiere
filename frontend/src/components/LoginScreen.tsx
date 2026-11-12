@@ -15,7 +15,12 @@ interface LoginScreenProps {
 // applicatif vivent dans ../lib/session (partagés avec App.tsx, qui les
 // applique aussi à la reprise de session).
 
-const mockUserDatabase: Array<UserType & { password: string }> = [
+/**
+ * Comptes de démonstration seedés par le backend. Ils servent UNIQUEMENT à
+ * afficher les identifiants et à préremplir le formulaire : la connexion passe
+ * toujours par `POST /api/auth/local`, jamais par cette liste.
+ */
+const comptesDemonstration: Array<UserType & { password: string }> = [
   {
     id: "admin-1",
     name: "Marie RAKOTO",
@@ -146,27 +151,13 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
       setError(
         strapiAuth.status === 403
           ? "Authentification refusée : compte bloqué ou non confirmé."
-          : "Identifiants refusés par le serveur."
+          : "Email ou mot de passe incorrect."
       );
       setIsLoading(false);
       return;
     }
 
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-
-    const user = mockUserDatabase.find(
-      (u) => u.email.toLowerCase() === email.toLowerCase() && u.password === password
-    );
-
-    if (user) {
-      const { password: _, ...userWithoutPassword } = user;
-      onLogin(userWithoutPassword);
-      applyRememberMe();
-    } else {
-      setError("Email ou mot de passe incorrect");
-    }
-
-// Cas 3 : erreur réseau — Strapi injoignable. Aucun repli vers des comptes
+    // Cas 3 : erreur réseau — Strapi injoignable. Aucun repli vers des comptes
     // fictifs : on affiche une erreur claire et on reste sur l'écran de
     // connexion. L'authentification ne peut avoir lieu que via le vrai backend.
     setError(
@@ -551,7 +542,7 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
             </button>
             {showDemoCredentials && (
               <div className="lg-accounts" role="list">
-                {mockUserDatabase.map((u) => (
+                {comptesDemonstration.map((u) => (
                   <button
                     key={u.id}
                     type="button"

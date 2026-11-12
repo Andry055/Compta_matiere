@@ -58,6 +58,8 @@ export function notificationsPourRole(
   for (const e of actives) {
     const bl = e.admin?.bonLivraison || e.reference;
     const fournisseur = e.fournisseur === "—" ? "" : ` (${e.fournisseur})`;
+    const direction =
+      e.direction && e.direction !== "—" ? ` Direction : ${e.direction}.` : "";
 
     if (role === "magasinier") {
       if (!aEteSignee(e, "chefService1")) {
@@ -67,7 +69,7 @@ export function notificationsPourRole(
           reference: e.reference,
           type: "enregistrement",
           title: "Nouveau bon de livraison à contrôler",
-          body: `L'entrée ${e.reference} (BL ${bl})${fournisseur} attend votre contrôle physique.`,
+          body: `L'entrée ${e.reference} (BL ${bl})${fournisseur} attend votre contrôle physique.${direction}`,
           date: e.admin?.dateBonLivraison || e.dateEntree,
         });
       }
@@ -79,7 +81,7 @@ export function notificationsPourRole(
           reference: e.reference,
           type: "reception_confirmee",
           title: "Entrée contrôlée — signature logistique attendue",
-          body: `L'entrée ${e.reference} (BL ${bl}) a été certifiée par le magasinier. Votre signature (chef de service 2) est attendue.`,
+          body: `L'entrée ${e.reference} (BL ${bl}) a été certifiée par le magasinier. Votre signature (chef de service 2) est attendue.${direction}`,
           date: e.signatures?.chefService1 || e.dateEntree,
         });
       }
@@ -91,7 +93,7 @@ export function notificationsPourRole(
           reference: e.reference,
           type: "reception_confirmee",
           title: "Prête pour votre validation finale",
-          body: `L'entrée ${e.reference} (BL ${bl}) attend votre signature finale (3/3). Le stock sera mis à jour à la validation.`,
+          body: `L'entrée ${e.reference} (BL ${bl}) attend votre signature finale (3/3). Le stock sera mis à jour à la validation.${direction}`,
           date: e.signatures?.chefService2 || e.dateEntree,
         });
       } else if (e.statutServeur === "brouillon") {
@@ -101,7 +103,7 @@ export function notificationsPourRole(
           reference: e.reference,
           type: "enregistrement",
           title: "Saisie en cours à finaliser",
-          body: `L'entrée ${e.reference} est en brouillon — transmettez-la au magasin pour lancer le circuit.`,
+          body: `L'entrée ${e.reference} est en brouillon — transmettez-la au magasin pour lancer le circuit.${direction}`,
           date: e.dateEntree,
         });
       }

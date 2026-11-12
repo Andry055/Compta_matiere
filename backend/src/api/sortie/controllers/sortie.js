@@ -1328,13 +1328,17 @@ module.exports = guardedCoreController(createCoreController, SORTIE_UID, {
         try {
           const demande = await app.documents('api::demande.demande').findOne({
             documentId: sortieFinale.demande.documentId,
-            populate: ['demandeur'],
+            populate: ['demandeur', 'direction'],
           });
           if (demande?.demandeur?.id) {
             const payloadDemandeAboutie = {
               demandeId: demande.documentId,
               demandeReference: demande.reference,
               sortieReference: sortieFinale.reference,
+              direction:
+                demande.direction?.nom_direction ||
+                demande.direction?.abreviation ||
+                null,
               message: `Votre demande ${demande.reference} est maintenant aboutie (sortie effectuée).`,
               date: new Date().toISOString(),
             };

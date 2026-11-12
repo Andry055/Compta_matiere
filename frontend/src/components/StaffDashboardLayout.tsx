@@ -6,7 +6,8 @@ import { MyMovements } from "./MyMovements"
 import { PendingRequests } from "./PendingRequests"
 import { StaffProfile } from "./StaffProfile"
 import { ThemeToggle } from "./ThemeToggle"
-import { Menu, Package, Bell, LogOut, X } from "lucide-react"
+import { BoutonDeconnexion } from "./BoutonDeconnexion"
+import { Menu, Package, Bell, X } from "lucide-react"
 import { useState, useEffect } from "react"
 import { User } from "../App"
 
@@ -149,15 +150,8 @@ export function StaffDashboardLayout({ user, onLogout }: StaffDashboardLayoutPro
             {/* Theme Toggle */}
             <ThemeToggle />
 
-            {/* Logout */}
-            <button
-              onClick={onLogout}
-              className="inline-flex items-center justify-center h-9 w-9 rounded-lg border border-border bg-background transition-colors hover:bg-destructive hover:text-destructive-foreground"
-              title="Se déconnecter"
-            >
-              <LogOut className="h-4 w-4" />
-              <span className="sr-only">Se déconnecter</span>
-            </button>
+            {/* Logout : confirmation en pop-over sous l'icône */}
+            <BoutonDeconnexion onLogout={onLogout} />
           </div>
         </header>
 

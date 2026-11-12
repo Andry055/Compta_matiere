@@ -22,6 +22,10 @@ const ordres = [
     magasinier_signed: false, depositaire_signed: false, logistique_signed: false,
   },
   {
+    id: "ep", reference: "SOR-ATTENTE-DEPOSITAIRE", statut: "En préparation",
+    magasinier_signed: true, depositaire_signed: false, logistique_signed: false,
+  },
+  {
     id: "f", reference: "SOR-SIGNEE", statut: "En préparation",
     magasinier_signed: true, depositaire_signed: true, logistique_signed: false,
   },
@@ -105,6 +109,22 @@ describe("ListeOrdresSortie — magasinier", () => {
 });
 
 describe("ListeOrdresSortie — autres rôles", () => {
+  it("affiche les actions non terminées à côté des onglets du dépositaire", async () => {
+    avecRole("depositaire");
+    render(<ListeOrdresSortie />);
+
+    expect(await screen.findByRole("tab", { name: /Toutes/ })).toBeTruthy();
+    expect(screen.getByLabelText("3 actions en attente")).toBeTruthy();
+    expect(screen.getAllByLabelText("1 action en attente")).toHaveLength(4);
+    for (const nomOnglet of [/Demandées/, /En préparation/, /Validées/, /À remettre/]) {
+      expect(
+        screen
+          .getByRole("tab", { name: nomOnglet })
+          .querySelector('[aria-label="1 action en attente"]')
+      ).toBeTruthy();
+    }
+  });
+
   it("F3a : le dépositaire voit « Toutes » par défaut, « Demandées » filtre sur le statut", async () => {
     avecRole("depositaire");
     render(<ListeOrdresSortie />);

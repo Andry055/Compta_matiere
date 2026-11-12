@@ -755,7 +755,6 @@ export interface ApiEntreeEntree extends Struct.CollectionTypeSchema {
       Schema.Attribute.Private;
     date_bon_livraison: Schema.Attribute.Date;
     date_entree: Schema.Attribute.Date & Schema.Attribute.Required;
-    date_facture: Schema.Attribute.Date;
     date_signature_chef_service_1: Schema.Attribute.String;
     date_signature_chef_service_2: Schema.Attribute.String;
     date_signature_depositaire: Schema.Attribute.String;
@@ -777,7 +776,6 @@ export interface ApiEntreeEntree extends Struct.CollectionTypeSchema {
       'manyToOne',
       'api::fournisseur.fournisseur'
     >;
-    libelle_chapitre: Schema.Attribute.String;
     lignes: Schema.Attribute.Relation<
       'oneToMany',
       'api::entree-ligne.entree-ligne'
@@ -788,16 +786,11 @@ export interface ApiEntreeEntree extends Struct.CollectionTypeSchema {
       'api::entree.entree'
     > &
       Schema.Attribute.Private;
-    motif_entree: Schema.Attribute.String;
     mouvements: Schema.Attribute.Relation<
       'oneToMany',
       'api::mouvement.mouvement'
     >;
     notes: Schema.Attribute.Text;
-    numero_chapitre: Schema.Attribute.String;
-    numero_facture: Schema.Attribute.String;
-    numero_ordre_journal: Schema.Attribute.String;
-    piece_justificative: Schema.Attribute.String;
     publishedAt: Schema.Attribute.DateTime;
     qr_token: Schema.Attribute.String & Schema.Attribute.Unique;
     reference: Schema.Attribute.String &
@@ -809,13 +802,11 @@ export interface ApiEntreeEntree extends Struct.CollectionTypeSchema {
     signataire_chef_service_1: Schema.Attribute.String;
     signataire_chef_service_2: Schema.Attribute.String;
     signataire_depositaire: Schema.Attribute.String;
-    soa: Schema.Attribute.String;
     statut: Schema.Attribute.Enumeration<
       ['brouillon', 'en_attente', 'verifiee', 'validee', 'rejetee']
     > &
       Schema.Attribute.DefaultTo<'en_attente'>;
     stock_impacte: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
-    subdivision_chapitre: Schema.Attribute.String;
     total: Schema.Attribute.Decimal & Schema.Attribute.DefaultTo<0>;
     type_operation: Schema.Attribute.Enumeration<
       ['materiel_en_approvisionnement', 'materiel_en_service']
@@ -923,6 +914,10 @@ export interface ApiMaterialMaterial extends Struct.CollectionTypeSchema {
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
     designation: Schema.Attribute.String & Schema.Attribute.Required;
+    direction: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::direction.direction'
+    >;
     lignes_entree: Schema.Attribute.Relation<
       'oneToMany',
       'api::entree-ligne.entree-ligne'
@@ -932,6 +927,7 @@ export interface ApiMaterialMaterial extends Struct.CollectionTypeSchema {
       'api::sortie-ligne.sortie-ligne'
     >;
     locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localisation: Schema.Attribute.String;
     localizations: Schema.Attribute.Relation<
       'oneToMany',
       'api::material.material'
@@ -942,6 +938,7 @@ export interface ApiMaterialMaterial extends Struct.CollectionTypeSchema {
     photos: Schema.Attribute.Media<'images', true>;
     publishedAt: Schema.Attribute.DateTime;
     quantite_stock: Schema.Attribute.Integer & Schema.Attribute.DefaultTo<0>;
+    service: Schema.Attribute.Relation<'manyToOne', 'api::service.service'>;
     statut: Schema.Attribute.Enumeration<
       ['en_stock', 'distribue', 'maintenance', 'reforme', 'sortie']
     > &
@@ -1116,6 +1113,105 @@ export interface ApiOuvertureExerciceOuvertureExercice
     nomenclature: Schema.Attribute.String & Schema.Attribute.Required;
     observations: Schema.Attribute.Text;
     publishedAt: Schema.Attribute.DateTime;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+  };
+}
+
+export interface ApiParametreSystemeParametreSysteme
+  extends Struct.SingleTypeSchema {
+  collectionName: 'parametres_systeme';
+  info: {
+    displayName: 'Param\u00E8tres syst\u00E8me';
+    pluralName: 'parametres-systeme';
+    singularName: 'parametre-systeme';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    alert_threshold: Schema.Attribute.Integer &
+      Schema.Attribute.SetMinMax<
+        {
+          min: 1;
+        },
+        number
+      > &
+      Schema.Attribute.DefaultTo<5>;
+    backup_frequency: Schema.Attribute.Enumeration<
+      ['hourly', 'daily', 'weekly', 'monthly']
+    > &
+      Schema.Attribute.DefaultTo<'daily'>;
+    company_email: Schema.Attribute.Email &
+      Schema.Attribute.DefaultTo<'admin@company.com'>;
+    company_name: Schema.Attribute.String &
+      Schema.Attribute.DefaultTo<'AssetTrack'>;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    date_format: Schema.Attribute.String &
+      Schema.Attribute.DefaultTo<'dd/mm/yyyy'>;
+    email_notifications: Schema.Attribute.Boolean &
+      Schema.Attribute.DefaultTo<true>;
+    language: Schema.Attribute.String & Schema.Attribute.DefaultTo<'fr'>;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::parametre-systeme.parametre-systeme'
+    > &
+      Schema.Attribute.Private;
+    log_level: Schema.Attribute.Enumeration<
+      ['error', 'warn', 'info', 'debug']
+    > &
+      Schema.Attribute.DefaultTo<'info'>;
+    maintenance_mode: Schema.Attribute.Boolean &
+      Schema.Attribute.DefaultTo<false>;
+    max_file_size: Schema.Attribute.Integer &
+      Schema.Attribute.SetMinMax<
+        {
+          min: 1;
+        },
+        number
+      > &
+      Schema.Attribute.DefaultTo<10>;
+    max_users: Schema.Attribute.Integer &
+      Schema.Attribute.SetMinMax<
+        {
+          min: 1;
+        },
+        number
+      > &
+      Schema.Attribute.DefaultTo<100>;
+    password_expiry: Schema.Attribute.Integer &
+      Schema.Attribute.SetMinMax<
+        {
+          min: 0;
+        },
+        number
+      > &
+      Schema.Attribute.DefaultTo<90>;
+    publishedAt: Schema.Attribute.DateTime;
+    push_notifications: Schema.Attribute.Boolean &
+      Schema.Attribute.DefaultTo<true>;
+    session_timeout: Schema.Attribute.Integer &
+      Schema.Attribute.SetMinMax<
+        {
+          min: 1;
+        },
+        number
+      > &
+      Schema.Attribute.DefaultTo<30>;
+    sms_notifications: Schema.Attribute.Boolean &
+      Schema.Attribute.DefaultTo<false>;
+    support_email: Schema.Attribute.Email &
+      Schema.Attribute.DefaultTo<'support@company.com'>;
+    theme: Schema.Attribute.Enumeration<['light', 'dark', 'auto']> &
+      Schema.Attribute.DefaultTo<'auto'>;
+    timezone: Schema.Attribute.String &
+      Schema.Attribute.DefaultTo<'Europe/Paris'>;
+    two_factor_enabled: Schema.Attribute.Boolean &
+      Schema.Attribute.DefaultTo<false>;
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
@@ -2151,6 +2247,7 @@ declare module '@strapi/strapi' {
       'api::notification-outbox.notification-outbox': ApiNotificationOutboxNotificationOutbox;
       'api::notification.notification': ApiNotificationNotification;
       'api::ouverture-exercice.ouverture-exercice': ApiOuvertureExerciceOuvertureExercice;
+      'api::parametre-systeme.parametre-systeme': ApiParametreSystemeParametreSysteme;
       'api::rapport.rapport': ApiRapportRapport;
       'api::reception-ligne.reception-ligne': ApiReceptionLigneReceptionLigne;
       'api::reception-physique.reception-physique': ApiReceptionPhysiqueReceptionPhysique;

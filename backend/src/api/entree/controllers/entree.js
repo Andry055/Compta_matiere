@@ -17,9 +17,9 @@
  *
  * Lecture (`GET /entrees`, `GET /entrees/:id`) : les handlers core sont
  * surchargés pour n'appliquer qu'au profil « demandeur » un filtrage
- * d'APPROPRIATION — il ne voit que les entrées dont il est le créateur
- * (relation `demandeur`, alimentée par `createComplete` depuis la session).
- * Même règle et même mécanisme que `demande.find` / `demande.findOne`.
+ * de PÉRIMÈTRE — il ne voit que les entrées rattachées à sa direction.
+ * La direction est résolue depuis le département du compte connecté et la
+ * restriction serveur ne peut pas être contournée par les filtres client.
  */
 
 const { createCoreController } = require('@strapi/strapi').factories;
@@ -29,6 +29,7 @@ const {
   DEMANDEUR_ROLE,
   ADMIN_ROLE,
 } = require('../../../utils/roleGuard');
+const { getDirectionIdsDuUtilisateur } = require('../../../utils/directionUtilisateur');
 
 const ENTREE_UID = 'api::entree.entree';
 const LIGNE_UID = 'api::entree-ligne.entree-ligne';
@@ -107,24 +108,22 @@ async function isDemandeurSession(strapi, ctx) {
   return (await getRoleCode(strapi, user.id)) === DEMANDEUR_ROLE;
 }
 
-/** documentId des entrées créées par cet utilisateur.
- *
- *  La recherche passe par le DOCUMENT SERVICE et non par la relation peuplée
- *  dans la réponse : le sanitizer de sortie Content-API retire une relation
- *  dont la cible n'est pas lisible par le rôle (or le rôle Demandeur n'a pas
- *  `plugin::users-permissions.user.find`), si bien qu'un simple peuplement de
- *  `demandeur` ne renvoyait... rien de vérifiable. Le Document Service, lui,
- *  n'applique pas ce sanitizer. */
-async function documentIdsPossedesPar(strapi, user) {
+/** documentId des entrées rattachées à la direction de l'utilisateur.
+ * La direction provient du département du profil et la restriction est
+ * appliquée côté serveur, indépendamment des filtres fournis par le client. */
+async function documentIdsDeDirection(strapi, user) {
+  const directionIds = await getDirectionIdsDuUtilisateur(strapi, user);
+  if (directionIds.length === 0) return [];
+
   const lignes = await strapi.documents(ENTREE_UID).findMany({
-    filters: { demandeur: { documentId: user.documentId } },
+    filters: { direction: { documentId: { $in: directionIds } } },
     fields: ['documentId'],
     limit: -1,
   });
   return (lignes || []).map((l) => l.documentId);
 }
 
-/** Ajoute la contrainte d'appropriation à la requête, combinée (ET) au
+/** Ajoute la contrainte de périmètre à la requête, combinée (ET) au
  *  `filters` éventuellement fourni par le client : un filtre client ne peut
  *  qu'en réduire le résultat, jamais l'éluder. La liste vide est acceptée par
  *  le moteur de requête (`$in: []` -> aucun résultat).
@@ -133,11 +132,48 @@ async function documentIdsPossedesPar(strapi, user) {
  *  Koa en lecture seule — une affectation lèverait une TypeError en mode
  *  strict. Le getter met en cache l'objet parsé, la mutation est donc vue par
  *  le handler core (même mécanisme que `demande.find`). */
-function withAppropriationFilter(ctx, documentIds) {
+function withEntreeScopeFilter(ctx, documentIds) {
+  const ids = documentIds || [];
+  const appropriation = ids.length
+    ? { documentId: { $in: ids } }
+    : { documentId: { $null: true } };
   const existant = ctx.query.filters;
   ctx.query.filters = existant
-    ? { $and: [existant, { documentId: { $in: documentIds } }] }
-    : { documentId: { $in: documentIds } };
+    ? { $and: [existant, appropriation] }
+    : appropriation;
+}
+
+/** Les demandeurs consultent le détail de chaque matériel reçu dans le mini-journal. */
+function withEntreeLignesPopulate(ctx) {
+  const requested = ctx.query.populate;
+  const populate =
+    requested && typeof requested === 'object' && !Array.isArray(requested)
+      ? requested
+      : {};
+  const lignes = populate.lignes;
+  const lignesPopulate =
+    lignes && typeof lignes === 'object' && !Array.isArray(lignes)
+      ? lignes.populate
+      : null;
+  const relations =
+    lignesPopulate &&
+    typeof lignesPopulate === 'object' &&
+    !Array.isArray(lignesPopulate)
+      ? lignesPopulate
+      : {};
+
+  ctx.query.populate = {
+    ...populate,
+    lignes: {
+      ...(lignes && typeof lignes === 'object' && !Array.isArray(lignes)
+        ? lignes
+        : {}),
+      populate: {
+        ...relations,
+        materiel: relations.materiel || true,
+      },
+    },
+  };
 }
 
 /** Handler CORE correspondant, appelé depuis une surcharge : le prototype du
@@ -196,6 +232,48 @@ async function findOrCreateFournisseur(strapi, nom) {
       return null;
     }
   }
+}
+
+/**
+ * Complète la direction / le service de l'entrée depuis le PROFIL CONNECTÉ
+ * quand le client ne les envoie pas (flux « Arrivée matériel », qui ne saisit
+ * que le bon de livraison).
+ *
+ *  - direction : relation `direction` du compte utilisateur ;
+ *  - service   : partie « Service » de `department` (« Direction - Service »),
+ *                rapprochée d'un service EXISTANT en base (jamais inventé).
+ *
+ * Les valeurs fournies explicitement par le client restent prioritaires.
+ */
+async function resolveStructureEntree(strapi, userId, directionDemandee, serviceDemande) {
+  let directionId = directionDemandee || null;
+  let serviceId = serviceDemande || null;
+  if ((directionId && serviceId) || !userId) return { directionId, serviceId };
+
+  try {
+    const profil = await strapi.db.query(USER_UID).findOne({
+      where: { id: userId },
+      populate: { direction: true },
+    });
+    if (!directionId) directionId = profil?.direction?.documentId || null;
+    if (!serviceId) {
+      const nomService = String(profil?.department || '')
+        .split(' - ')
+        .slice(1)
+        .join(' - ')
+        .trim();
+      if (nomService) {
+        const services = await strapi.documents('api::service.service').findMany({
+          filters: { nom_service: { $eqi: nomService } },
+          limit: 1,
+        });
+        serviceId = services?.[0]?.documentId || null;
+      }
+    }
+  } catch (e) {
+    strapi.log.warn(`[entree] Direction/service non dérivés du profil : ${e.message}`);
+  }
+  return { directionId, serviceId };
 }
 
 /**
@@ -281,7 +359,7 @@ async function tracerMouvement(strapi, entree, action, statut, observations, uti
         materiel: (entree.lignes || [])
           .map((l) => l.designation)
           .filter(Boolean)
-          .join(', ') || entree.numero_facture || '—',
+          .join(', ') || '—',
         quantite: (entree.lignes || []).reduce((sum, l) => sum + (Number(l.quantite) || 0), 0),
         statut,
         entree: entree.documentId,
@@ -298,7 +376,7 @@ module.exports = guardedCoreController(createCoreController, ENTREE_UID, {
    * GET /api/entrees
    *
    * Surcharge du handler core : le Demandeur est autorisé à lire les entrées
-   * (il en crée et doit suivre leur validation) mais UNIQUEMENT les siennes.
+   * de sa direction afin de suivre les réceptions du parcours « Arrivée matériel ».
    * La restriction est appliquée dans la requête, avant pagination : un
    * `filters[...]` envoyé par le client ne peut ni l'éluder ni l'orienter
    * vers une entrée étrangère — il ne peut qu'en réduire le résultat.
@@ -306,8 +384,9 @@ module.exports = guardedCoreController(createCoreController, ENTREE_UID, {
    */
   async find(ctx) {
     if (await isDemandeurSession(strapi, ctx)) {
-      const miens = await documentIdsPossedesPar(strapi, ctx.state.user);
-      withAppropriationFilter(ctx, miens);
+      const entreesDeDirection = await documentIdsDeDirection(strapi, ctx.state.user);
+      withEntreeScopeFilter(ctx, entreesDeDirection);
+      withEntreeLignesPopulate(ctx);
     }
     return baseHandler(this, 'find', ctx);
   },
@@ -315,16 +394,15 @@ module.exports = guardedCoreController(createCoreController, ENTREE_UID, {
   /**
    * GET /api/entrees/:id
    * Même règle que `find`, appliquée à l'entrée visée. Le handler core
-   * `findOne` résout l'entrée par son documentId en IGNORANT les filtres de
-   * la requête : l'appropriation est donc contrôlée explicitement, sur la
-   * liste des entrées du Demandeur. Réponse 404 (et non 403) pour ne pas
-   * distinguer « entrée inexistante » de « entrée d'un autre ».
+   * `findOne` résout l'entrée par son documentId en ignorant les filtres de
+   * la requête : l'appartenance à la direction est donc contrôlée explicitement.
+   * Réponse 404 pour ne pas distinguer une entrée absente d'une entrée externe.
    */
   async findOne(ctx) {
     if (await isDemandeurSession(strapi, ctx)) {
       const documentId = ctx.params.id || ctx.params.documentId;
-      const miens = await documentIdsPossedesPar(strapi, ctx.state.user);
-      if (!documentId || !miens.includes(documentId)) {
+      const entreesDeDirection = await documentIdsDeDirection(strapi, ctx.state.user);
+      if (!documentId || !entreesDeDirection.includes(documentId)) {
         return forbid(ctx, 'Entrée introuvable.', 404);
       }
     }
@@ -420,6 +498,14 @@ module.exports = guardedCoreController(createCoreController, ENTREE_UID, {
       fournisseurId = fournisseur ? fournisseur.documentId : null;
     }
 
+    // --- Direction / service : reprise du profil connecté si absents --------
+    const { directionId, serviceId } = await resolveStructureEntree(
+      app,
+      ctx.state && ctx.state.user && ctx.state.user.id,
+      body.direction_id,
+      body.service_id
+    );
+
     // --- Création de l'entrée ---------------------------------------------
     let entree;
     try {
@@ -437,15 +523,13 @@ module.exports = guardedCoreController(createCoreController, ENTREE_UID, {
         data: {
           reference,
           date_entree: body.date_entree,
-          numero_facture: body.numero_facture || null,
           fournisseur: fournisseurId,
-          direction: body.direction_id || null,
-          service: body.service_id || null,
+          direction: directionId,
+          service: serviceId,
           responsable: body.responsable || null,
-          // Possession de l'entrée : déduite de la session, jamais du corps de
-          // requête (même règle que `demande.create`). C'est ce champ que
-          // `find` / `findOne` utilisent pour nister les lectures du
-          // Demandeur sur SES entrées.
+          // Créateur de l'entrée : déduit de la session, jamais du corps de
+          // requête. La lecture demandeur est restreinte séparément par
+          // direction pour alimenter l'écran « Réceptions ».
           demandeur: demandeurDocumentId,
           statut: estBrouillon ? 'brouillon' : 'en_attente',
         // Décision 1 : affectations nullables jusqu'à signature. Le
@@ -461,20 +545,12 @@ module.exports = guardedCoreController(createCoreController, ENTREE_UID, {
         qr_token: genererQrToken(),
           notes: body.notes || null,
           total: Math.round(lignes.reduce((s, l) => s + l.montant, 0) * 100) / 100,
-          numero_chapitre: body.numero_chapitre || null,
-          libelle_chapitre: body.libelle_chapitre || null,
-          subdivision_chapitre: body.subdivision_chapitre || null,
-          numero_ordre_journal: body.numero_ordre_journal || null,
           budget_general: body.budget_general || null,
-          soa: body.soa || null,
           type_operation: body.type_operation || null,
           adresse_fournisseur: body.adresse_fournisseur || null,
-          date_facture: body.date_facture || null,
           bon_livraison: body.bon_livraison || null,
           date_bon_livraison: body.date_bon_livraison || null,
-          motif_entree: body.motif_entree || null,
           reference_marche: body.reference_marche || null,
-          piece_justificative: body.piece_justificative || null,
           declaration_nom: body.declaration_nom || null,
           declaration_fonction: body.declaration_fonction || null,
           declaration_date: body.declaration_date || null,
@@ -482,6 +558,24 @@ module.exports = guardedCoreController(createCoreController, ENTREE_UID, {
       });
     } catch (e) {
       return badRequest(ctx, `Création impossible : ${e.message}`);
+    }
+
+    // --- Rattachement organisationnel des nouvelles fiches ------------------
+    // La fiche matériel porte désormais sa direction et son service (relations
+    // du modèle material) ainsi que la localisation du service quand elle
+    // existe : l'écran Équipements lit ces valeurs depuis la base au lieu
+    // d'afficher « — ». Une valeur absente reste nulle (jamais inventée).
+    let localisationDefaut = null;
+    if (serviceId) {
+      try {
+        const svc = await app.documents('api::service.service').findOne({
+          documentId: serviceId,
+          fields: ['localisation'],
+        });
+        localisationDefaut = svc?.localisation || null;
+      } catch (e) {
+        app.log.warn(`[entree] Localisation du service non lue : ${e.message}`);
+      }
     }
 
     // --- Création des lignes ------------------------------------------------
@@ -507,6 +601,9 @@ module.exports = guardedCoreController(createCoreController, ENTREE_UID, {
                 valeur_unitaire: Number.isFinite(prix) ? prix : null,
                 quantite_stock: 0,
                 statut: 'en_stock',
+                direction: directionId || null,
+                service: serviceId || null,
+                localisation: localisationDefaut,
               },
             });
             materielId = fiche.documentId;
@@ -517,6 +614,33 @@ module.exports = guardedCoreController(createCoreController, ENTREE_UID, {
           }
         }
       }
+
+      // Fiche DÉJÀ existante (rapprochement client ou désignation connue) :
+      // on complète son rattachement organisationnel s'il est encore vide.
+      // Une valeur déjà renseignée n'est JAMAIS écrasée.
+      if (materielId && (directionId || serviceId || localisationDefaut)) {
+        try {
+          const fiche = await app.documents(MATERIEL_UID).findOne({
+            documentId: materielId,
+            populate: ['direction', 'service'],
+          });
+          const maj = {};
+          if (directionId && !fiche?.direction) maj.direction = directionId;
+          if (serviceId && !fiche?.service) maj.service = serviceId;
+          if (localisationDefaut && !fiche?.localisation) maj.localisation = localisationDefaut;
+          if (Object.keys(maj).length > 0) {
+            await app.documents(MATERIEL_UID).update({
+              documentId: materielId,
+              data: maj,
+            });
+          }
+        } catch (e) {
+          app.log.warn(
+            `[entree] Rattachement de la fiche non mis à jour : ${e.message}`
+          );
+        }
+      }
+
       try {
         await app.documents(LIGNE_UID).create({
           data: {

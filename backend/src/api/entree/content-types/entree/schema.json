@@ -20,9 +20,6 @@
       "type": "date",
       "required": true
     },
-    "numero_facture": {
-      "type": "string"
-    },
     "fournisseur": {
       "type": "relation",
       "relation": "manyToOne",
@@ -102,22 +99,7 @@
       "type": "decimal",
       "default": 0
     },
-    "numero_chapitre": {
-      "type": "string"
-    },
-    "libelle_chapitre": {
-      "type": "string"
-    },
-    "subdivision_chapitre": {
-      "type": "string"
-    },
-    "numero_ordre_journal": {
-      "type": "string"
-    },
     "budget_general": {
-      "type": "string"
-    },
-    "soa": {
       "type": "string"
     },
     "type_operation": {
@@ -130,22 +112,13 @@
     "adresse_fournisseur": {
       "type": "string"
     },
-    "date_facture": {
-      "type": "date"
-    },
     "bon_livraison": {
       "type": "string"
     },
     "date_bon_livraison": {
       "type": "date"
     },
-    "motif_entree": {
-      "type": "string"
-    },
     "reference_marche": {
-      "type": "string"
-    },
-    "piece_justificative": {
       "type": "string"
     },
     "declaration_nom": {

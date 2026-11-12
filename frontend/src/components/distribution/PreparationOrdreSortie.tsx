@@ -84,6 +84,21 @@ export function PreparationOrdreSortie({
     setVerifiees(prev => ({ ...prev, [ligneId]: cochee }));
   };
 
+  // Lignes dont le stock AFFICHÉ ne couvre pas la quantité demandée. Le
+  // serveur reste seul juge (409 atomique), mais on évite ici un conflit
+  // prévisible : le magasinier ne peut pas préparer un matériel absent.
+  const lignesEnPenurie = (sortie.lignes ?? []).filter(ligne => {
+    const stock = ligne.materiel?.quantiteStock;
+    return typeof stock === "number" && ligne.quantite > stock;
+  });
+  const stockInsuffisant = lignesEnPenurie.length > 0;
+  const messagePenurie = lignesEnPenurie
+    .map(
+      ligne =>
+        `« ${ligne.materiel?.designation || ligne.designation} » : quantité demandée ${ligne.quantite}, stock ${ligne.materiel?.quantiteStock}`
+    )
+    .join(" ; ");
+
   // Toutes les lignes ont un état, sont confirmées, et un défaut est motivé ?
   const controleComplet = controles.length > 0 && controles.every(controle => {
     const etatRenseigne = !!controle.etat && controle.etat.trim() !== "";
@@ -96,6 +111,10 @@ export function PreparationOrdreSortie({
 
   // Signature 1/3 : rôle magasinier + contrôles des lignes.
   const handlePreparer = async () => {
+    if (stockInsuffisant) {
+      setError(`Stock insuffisant : ${messagePenurie}. Signature impossible.`);
+      return;
+    }
     const allLinesHaveEtat = controles.every(controle => controle.etat && controle.etat.trim() !== "");
     if (!allLinesHaveEtat) {
       setError("Veuillez spécifier l'état pour toutes les lignes avant de signer");
@@ -124,13 +143,15 @@ export function PreparationOrdreSortie({
       onSuccess(preparedSortie);
     } catch (err: any) {
       setIsLoading(false);
-      if (err.response?.status === 403) {
-        setError("Vous n'avez pas la permission de préparer cette sortie");
-      } else if (err.response?.status === 409) {
-        setError("Cette sortie ne peut pas être préparée");
-      } else {
-        setError("Erreur lors de la préparation de la sortie");
-      }
+      const message =
+        err.response?.data?.error?.message ||
+        (err.response?.status === 403
+          ? "Vous n'avez pas la permission de préparer cette sortie"
+          : err.response?.status === 409
+            ? "Conflit lors de la préparation. L'ordre a peut-être déjà été signé ou le stock est insuffisant."
+            : "Erreur lors de la préparation de la sortie");
+      setError(message);
+      onError(message);
     }
   };
 
@@ -245,13 +266,19 @@ export function PreparationOrdreSortie({
                 );
               })}
             </div>
+            {stockInsuffisant && (
+              <p className="msa-erreur" role="alert">
+                Stock insuffisant : {messagePenurie}. Signature impossible tant
+                que le stock n'est pas réapprovisionné.
+              </p>
+            )}
             {error && <p className="msa-erreur">{error}</p>}
             <div className="msa-actions">
               <button
                 type="button"
                 className="msa-bouton msa-bouton--primaire msa-bouton--compact"
                 onClick={handlePreparer}
-                disabled={isLoading || !controleComplet}
+                disabled={isLoading || !controleComplet || stockInsuffisant}
               >
                 {isLoading ? "Signature en cours…" : "Signer (1/3)"}
               </button>

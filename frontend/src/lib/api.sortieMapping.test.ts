@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, fetchOrdresValidesPourDepositaire, fetchSorties } from "./api";
+import {
+  api,
+  countSortiesASignerDepositaire,
+  fetchOrdresValidesPourDepositaire,
+  fetchSorties,
+} from "./api";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -68,6 +73,31 @@ describe("fetchSorties — mapSortie (données réelles Strapi → SortieRecord)
     expect(sortie.justificatif).toBe("azerty");
   });
 
+  it("tire la référence de demande et les personnes de la base quand les champs de l'ordre sont vides", async () => {
+    // Charge réelle des sorties créées depuis une demande : `beneficiaire` et
+    // `responsable` sont null sur l'ordre, mais la demande liée porte sa
+    // référence, son demandeur et son validateur.
+    const charge = JSON.parse(JSON.stringify(CHARGE_STRAPI));
+    charge.data.data[0].beneficiaire = null;
+    charge.data.data[0].responsable = null;
+    charge.data.data[0].detenteur_nom = null;
+    charge.data.data[0].demande = {
+      id: 6,
+      reference: "DEM-2026-006",
+      valide_par: "Rakotomalala Hery",
+      demandeur: { prenom: "Randriamampionona", nom: "Tolotra" },
+    };
+    vi.spyOn(api, "get").mockResolvedValue(charge as never);
+
+    const rows = await fetchSorties();
+    const sortie = rows![0];
+
+    expect(sortie.demandeReference).toBe("DEM-2026-006");
+    expect(sortie.demandeId).toBe(6);
+    expect(sortie.beneficiaire).toBe("Randriamampionona Tolotra");
+    expect(sortie.responsable).toBe("Rakotomalala Hery");
+  });
+
   it("passe à false les signatures que Strapi renvoie null (lignes héritées)", async () => {
     // Les sorties SORT-20xx de la base de démo ont magasinier_signed = null :
     // `null` ne doit jamais être affiché comme « signé ».
@@ -120,6 +150,22 @@ describe("fetchOrdresValidesPourDepositaire — lecture du déclenchement", () =
     // ⚠️ Énum SERVEUR (`validee`), jamais le libellé affiché « Validée ».
     expect(params["filters[statut][$eq]"]).toBe("validee");
     expect(params["filters[logistique_signed][$eq]"]).toBe(true);
+  });
+
+  describe("countSortiesASignerDepositaire — badge Distribution", () => {
+    it("compte les ordres préparés signés par le magasinier et non encore par le dépositaire", async () => {
+      const get = vi.spyOn(api, "get").mockResolvedValue({
+        data: { meta: { pagination: { total: 6 } } },
+      } as never);
+
+      expect(await countSortiesASignerDepositaire()).toBe(6);
+      const params = get.mock.calls[0][1]?.params as Record<string, unknown>;
+      expect(params["filters[statut][$eq]"]).toBe("en_preparation");
+      expect(params["filters[magasinier_signed][$eq]"]).toBe(true);
+      expect(params["filters[depositaire_signed][$eq]"]).toBe(false);
+      expect(params["pagination[pageSize]"]).toBe(1);
+      expect(params["pagination[withCount]"]).toBe(true);
+    });
   });
 
   it("mappe l'ordre accepté (statut affiché + horodatage de la 3ᵉ signature)", async () => {

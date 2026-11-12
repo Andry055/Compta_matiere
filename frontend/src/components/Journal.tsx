@@ -1,4 +1,10 @@
-import { useState, useEffect } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import {
   Card,
   CardContent,
@@ -29,7 +35,6 @@ import {
   Search,
   Filter,
   Eye,
-  Edit,
   FileText,
   Package,
   TrendingUp,
@@ -40,7 +45,11 @@ import {
   Building,
   Grid3X3,
   List,
-  Printer,
+  RefreshCw,
+  ArrowUpFromLine,
+  FileSpreadsheet,
+  FileDown,
+  Edit,
 } from "lucide-react";
 
 import {
@@ -51,11 +60,21 @@ import {
   type JournalLigne,
 } from "../lib/journal-registre";
 import {
+  fetchEntreeParId,
   fetchEntrees,
+  fetchEntreesDetail,
   fetchSorties,
   fetchMaterialsOrThrow,
   type EchecApi,
 } from "../lib/api";
+import {
+  genererExcelJournal,
+  genererPdfJournal,
+} from "../lib/journalDocuments";
+import {
+  construireOrdreEntree,
+  genererPdfOrdreEntree,
+} from "../lib/ordreDocument";
 import { MaterialPhoto } from "./MaterialPhoto";
 import { toast } from "sonner";
 
@@ -99,6 +118,25 @@ type LigneRegistre = JournalLigne & {
 // ---------------------------------------------------------------------------
 
 type ViewMode = "table" | "grid";
+
+// Formatage monétaire français (espaces insécables, 2 décimales max).
+const NOMBRE_FR = new Intl.NumberFormat("fr-FR", {
+  maximumFractionDigits: 2,
+});
+const NOMBRE_COMPACT_FR = new Intl.NumberFormat("fr-FR", {
+  notation: "compact",
+  maximumFractionDigits: 2,
+});
+
+/** Montant complet : « 3 337 735 080 Ar » */
+function formatAr(valeur: number): string {
+  return `${NOMBRE_FR.format(valeur)} Ar`;
+}
+
+/** Montant abrégé pour les cartes : « 3,34 Bn Ar » (valeur exacte en infobulle). */
+function formatArCompact(valeur: number): string {
+  return `${NOMBRE_COMPACT_FR.format(valeur)} Ar`;
+}
 
 /** Désignation normalisée (casse, espaces) pour comparer article à article. */
 function cleDesignation(valeur?: string | null): string {
@@ -211,6 +249,8 @@ const ORIGINE_TOUTES = "__toutes__";
 export function Journal() {
   // ---- État de chargement et d'erreur ----
   const [chargement, setChargement] = useState(true);
+  const [rafraichissement, setRafraichissement] = useState(false);
+  const [derniereSync, setDerniereSync] = useState<Date | null>(null);
   const [erreurApi, setErreurApi] = useState<EchecApi | null>(null);
 
   // ---- Données réelles ----
@@ -262,46 +302,45 @@ export function Journal() {
   // Chargement initial des données réelles
   // ---------------------------------------------------------------------------
 
+  // Relecture du registre depuis Strapi (premier chargement et bouton
+  // « Rafraîchir »). Un échec affiche un message explicite, jamais de données
+  // fictives ; un rafraîchissement silencieux ne masque pas l'écran affiché.
+  const monteRef = useRef(true);
+
   useEffect(() => {
-    let actif = true;
+    monteRef.current = true;
+    return () => {
+      monteRef.current = false;
+    };
+  }, []);
 
-    const charger = async () => {
-      setChargement(true);
-      setErreurApi(null);
+  const chargerRegistre = useCallback(async (options?: { silencieux?: boolean }) => {
+    const silencieux = options?.silencieux === true;
+    if (silencieux) setRafraichissement(true);
+    else setChargement(true);
+    setErreurApi(null);
 
-      let entreesResult: ReturnType<typeof fetchEntrees> = null;
-      let sortiesResult: ReturnType<typeof fetchSorties> = null;
-      try {
-        [entreesResult, sortiesResult] = await Promise.all([
-          fetchEntrees(),
-          fetchSorties(),
-        ]);
-      } catch (e) {
-        if (!actif) return;
-        setErreurApi("reseau");
-        setEntrees([]);
-        setSorties([]);
-        setChargement(false);
-        return;
-      }
-
-      if (!actif) return;
+    try {
+      const [entreesResult, sortiesResult] = await Promise.all([
+        fetchEntrees(),
+        fetchSorties(),
+      ]);
+      if (!monteRef.current) return;
 
       if (entreesResult === null || sortiesResult === null) {
-        // Une des deux requêtes a échoué : on affiche le message d'erreur
-        // sans jamais replier sur des données fictives.
-        try {
-          setErreurApi(
-            entreesResult === null
-              ? (await fetchEntreesDetail())?.echec ?? "reseau"
-              : "reseau"
-          );
-        } catch {
-          setErreurApi("reseau");
+        // Une des deux requêtes a échoué : on affiche la cause exacte sans
+        // jamais replier sur des données fictives.
+        let echec: EchecApi = "reseau";
+        if (entreesResult === null) {
+          const detail = await fetchEntreesDetail();
+          if (!detail.ok) echec = detail.echec;
         }
+        if (!monteRef.current) return;
+        setErreurApi(echec);
         setEntrees(entreesResult ?? []);
         setSorties(sortiesResult ?? []);
-        setChargement(false);
+        setRegistre([]);
+        setEntreesEnCour([]);
         return;
       }
 
@@ -339,20 +378,21 @@ export function Journal() {
 
       // Construire le registre à partir des entrées validées + sorties
       // comptabilisées (déclenchées par la 3ᵉ signature du chef logistique).
-      const lignes = creerRegistreComptable(entreesResult, sortiesResult);
-
-      if (!actif) return;
-
-      setRegistre(lignes);
-      setChargement(false);
-    };
-
-    charger();
-
-    return () => {
-      actif = false;
-    };
+      setRegistre(creerRegistreComptable(entreesResult, sortiesResult));
+      setDerniereSync(new Date());
+    } catch {
+      if (monteRef.current) setErreurApi("reseau");
+    } finally {
+      if (monteRef.current) {
+        setChargement(false);
+        setRafraichissement(false);
+      }
+    }
   }, []);
+
+  useEffect(() => {
+    void chargerRegistre();
+  }, [chargerRegistre]);
 
   // ---------------------------------------------------------------------------
   // Détail photo (lancement différé à l'ouverture du modal)
@@ -399,7 +439,9 @@ export function Journal() {
     ordreTri: options.ordreTri,
   });
 
-  const stats = statistiquesRegistre(lignesTriees);
+  // Statistiques du registre COMPLET : les cartes de synthèse ne doivent pas
+  // changer quand on filtre la liste affichée.
+  const statsRegistre = statistiquesRegistre(registre);
 
   // ---------------------------------------------------------------------------
   // Actions
@@ -422,13 +464,44 @@ export function Journal() {
     ).length ?? 0;
 
   // ---------------------------------------------------------------------------
-  // Export : désactivé, message "bientôt disponible"
+  // Exports PDF et Excel — portent sur les lignes AFFICHÉES (filtres et tri
+  // compris), pour que le document corresponde à ce que l'utilisateur voit.
   // ---------------------------------------------------------------------------
+  const [exportEnCours, setExportEnCours] = useState<"excel" | null>(null);
 
-  const exportPDF = () => {
-    toast.info("Export PDF bientôt disponible", {
-      description: "Le registre est actuellement affiché en lecture seule.",
-    });
+  const sousTitreExport = (): string => {
+    const morceaux = [`${lignesTriees.length} écriture(s)`];
+    if (filtres.dateDebut || filtres.dateFin) {
+      morceaux.push(
+        `période ${filtres.dateDebut || "…"} → ${filtres.dateFin || "…"}`
+      );
+    }
+    if (filtres.sens && filtres.sens !== "tout") {
+      morceaux.push(`sens ${filtres.sens}`);
+    }
+    morceaux.push(`édité le ${new Date().toLocaleDateString("fr-FR")}`);
+    return morceaux.join(" — ");
+  };
+
+  const exporterPDF = () => {
+    try {
+      genererPdfJournal(lignesTriees, { sousTitre: sousTitreExport() });
+      toast.success("PDF du registre exporté.");
+    } catch {
+      toast.error("Impossible de générer le PDF du registre.");
+    }
+  };
+
+  const exporterExcel = async () => {
+    setExportEnCours("excel");
+    try {
+      await genererExcelJournal(lignesTriees, { sousTitre: sousTitreExport() });
+      toast.success("Classeur Excel du registre exporté.");
+    } catch {
+      toast.error("Impossible de générer le classeur Excel du registre.");
+    } finally {
+      setExportEnCours(null);
+    }
   };
 
   // ---------------------------------------------------------------------------
@@ -436,35 +509,69 @@ export function Journal() {
   // ---------------------------------------------------------------------------
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="p-3 sm:p-6 space-y-4 sm:space-y-6">
       {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-3xl tracking-tight mb-2 text-foreground">
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+        <div className="min-w-0">
+          <p className="cm-eyebrow cm-eyebrow-accent mb-1.5">Comptabilité matière</p>
+          <h1 className="cm-title text-2xl sm:text-3xl mb-2">
             Journal de Comptabilité Matière
           </h1>
-          <p className="text-muted-foreground">
-            Registre officiel des mouvements de matériel avec traçabilité
-            comptable complète
+          <p className="cm-subtitle">
+            Registre officiel des mouvements, alimenté par la base de données :
+            entrées validées (3 signatures) et sorties comptabilisées.
           </p>
         </div>
-        <div className="flex gap-2">
-          {/* Bouton d'export : désactivé, message "bientôt disponible" */}
+        <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+          <span className="text-xs text-muted-foreground hidden sm:inline whitespace-nowrap">
+            {derniereSync
+              ? `Synchronisé à ${derniereSync.toLocaleTimeString("fr-FR", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}`
+              : "Non synchronisé"}
+          </span>
           <Button
             variant="outline"
-            onClick={exportPDF}
-            disabled
-            title="Bientôt disponible"
+            size="sm"
+            onClick={() => void chargerRegistre({ silencieux: true })}
+            disabled={chargement || rafraichissement}
+            className="gap-1.5"
           >
-            <Printer className="h-4 w-4 mr-2" />
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${
+                chargement || rafraichissement ? "animate-spin" : ""
+              }`}
+            />
+            Rafraîchir
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={exporterPDF}
+            disabled={chargement || lignesTriees.length === 0}
+            title="Exporter le registre affiché en PDF"
+            className="gap-1.5"
+          >
+            <FileText className="h-3.5 w-3.5" />
             Export PDF
-            <Badge
-              variant="secondary"
-              className="ml-2 font-normal text-xs"
-              style={{ background: "transparent", border: "none" }}
-            >
-              bientôt disponible
-            </Badge>
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void exporterExcel()}
+            disabled={
+              chargement || exportEnCours === "excel" || lignesTriees.length === 0
+            }
+            title="Exporter le registre affiché en classeur Excel (.xlsx)"
+            className="gap-1.5"
+          >
+            <FileSpreadsheet
+              className={`h-3.5 w-3.5 ${
+                exportEnCours === "excel" ? "animate-pulse" : ""
+              }`}
+            />
+            Export Excel
           </Button>
         </div>
       </div>
@@ -500,86 +607,101 @@ export function Journal() {
         </Card>
       )}
 
-      {/* Statistiques : uniquement données réelles */}
+      {/* Indicateurs — calculés sur les écritures réellement comptabilisées */}
       {!chargement && !erreurApi && (
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm">Total Entrées</CardTitle>
-              <BookOpen className="h-6 w-6 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl">{nombreEntrees}</div>
-              <p className="text-xs text-muted-foreground">
-                Écritures validées
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm">Total Sorties</CardTitle>
-              <Euro className="h-6 w-6 text-yellow-600" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl">{nombreSorties}</div>
-              <p className="text-xs text-muted-foreground">
-                Validées par le chef logistique
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm">Valeur Totales</CardTitle>
-              <Package className="h-6 w-6 text-green-600" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl">
-                {stats.totalValeurEntrees.toLocaleString()} Ar
+        <div className="grid gap-3 sm:gap-4 grid-cols-2 lg:grid-cols-5">
+          {[
+            {
+              label: "Total Entrées",
+              value: NOMBRE_FR.format(nombreEntrees),
+              icon: BookOpen,
+              accent: "oklch(0.62 0.19 258)",
+              foot: "Écritures validées",
+            },
+            {
+              label: "Total Sorties",
+              value: NOMBRE_FR.format(nombreSorties),
+              icon: ArrowUpFromLine,
+              accent: "oklch(0.6 0.22 300)",
+              foot: "Validées logistique",
+            },
+            {
+              label: "Valeur Totale",
+              value: formatArCompact(statsRegistre.totalValeurEntrees),
+              title: formatAr(statsRegistre.totalValeurEntrees),
+              icon: Euro,
+              accent: "oklch(0.68 0.17 150)",
+              foot: "Entrées validées",
+            },
+            {
+              label: "Écritures",
+              value: NOMBRE_FR.format(registre.length),
+              icon: TrendingUp,
+              accent: "oklch(0.66 0.15 210)",
+              foot: "Lignes au registre",
+            },
+            {
+              label: "En cours",
+              value: NOMBRE_FR.format(entreesEnCour.length),
+              icon: AlertTriangle,
+              accent: "oklch(0.7 0.19 45)",
+              foot: "Non comptabilisées",
+            },
+          ].map((carte) => {
+            const Icon = carte.icon;
+            return (
+              <div
+                key={carte.label}
+                className="cm-kpi cm-kpi-compact"
+                style={
+                  { ["--cm-kpi-accent" as string]: carte.accent } as CSSProperties
+                }
+              >
+                <div className="flex items-start gap-3">
+                  <span className="cm-kpi-icon">
+                    <Icon className="h-4 w-4" aria-hidden />
+                  </span>
+                  <div className="cm-kpi-body min-w-0">
+                    <span className="cm-metric-label truncate">
+                      {carte.label}
+                    </span>
+                    <span
+                      className="cm-kpi-value text-xl"
+                      title={carte.title ?? String(carte.value)}
+                    >
+                      {carte.value}
+                    </span>
+                    <span className="cm-kpi-foot text-[11px] text-muted-foreground truncate hidden sm:block">
+                      {carte.foot}
+                    </span>
+                  </div>
+                </div>
               </div>
-              <p className="text-xs text-muted-foreground">
-                Total des entrées validées
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm">Nombre Total</CardTitle>
-              <TrendingUp className="h-6 w-6 text-blue-600" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl">
-                {stats.nombreEntrees + stats.nombreSorties}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Total des mouvements
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm">Écritures en cours</CardTitle>
-              <AlertTriangle className="h-6 w-6 text-orange-600" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl">{entreesEnCour.length}</div>
-              <p className="text-xs text-muted-foreground">
-                Non comptabilisées
-              </p>
-            </CardContent>
-          </Card>
+            );
+          })}
         </div>
       )}
 
       {/* Onglets : Registre / Non comptabilisées */}
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as typeof activeTab)}>
-        <TabsList>
-          <TabsTrigger value="registre">Registre officiel</TabsTrigger>
-          <TabsTrigger value="enoncomptees">
-            Non comptabilisées ({entreesEnCour.length})
+        <TabsList className="h-auto bg-muted/60 p-1 rounded-lg">
+          <TabsTrigger
+            value="registre"
+            className="rounded-md px-3 py-1.5 data-[state=active]:bg-background data-[state=active]:shadow-sm"
+          >
+            Registre officiel
+            <Badge variant="secondary" className="ml-2 px-1.5 py-0 text-[10px]">
+              {registre.length}
+            </Badge>
+          </TabsTrigger>
+          <TabsTrigger
+            value="enoncomptees"
+            className="rounded-md px-3 py-1.5 data-[state=active]:bg-background data-[state=active]:shadow-sm"
+          >
+            Non comptabilisées
+            <Badge variant="secondary" className="ml-2 px-1.5 py-0 text-[10px]">
+              {entreesEnCour.length}
+            </Badge>
           </TabsTrigger>
         </TabsList>
 
@@ -589,7 +711,7 @@ export function Journal() {
           <Card>
             <CardHeader>
               <div className="flex items-center justify-between">
-                <CardTitle className="text-lg">Recherche et Filtres</CardTitle>
+                <CardTitle className="text-base">Recherche et filtres</CardTitle>
                 <div className="flex items-center gap-2">
                   <Button
                     variant="outline"
@@ -719,8 +841,18 @@ export function Journal() {
                       </Select>
                     </div>
                   </div>
-                )}                    <div className="text-sm text-muted-foreground">
-                  {lignesTriees.length} ligne(s) affichée(s) sur {registre.length} — Valeur filtrée : {lignesTriees.reduce((s, l) => s + l.montant, 0).toLocaleString()} Ar
+                )}
+
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 border-t border-border pt-3 text-xs text-muted-foreground">
+                  <span>
+                    {lignesTriees.length} ligne(s) affichée(s) sur {registre.length}
+                  </span>
+                  <span>
+                    Valeur filtrée :{" "}
+                    <span className="font-semibold text-foreground">
+                      {formatAr(lignesTriees.reduce((s, l) => s + l.montant, 0))}
+                    </span>
+                  </span>
                 </div>
               </div>
             </CardContent>
@@ -995,7 +1127,7 @@ export function Journal() {
                       Prix unitaire
                     </label>
                     <p className="text-lg font-semibold">
-                      {selectedLine.prixUnitaire.toLocaleString()} Ar
+                      {formatAr(selectedLine.prixUnitaire)}
                     </p>
                   </div>
                   <div>
@@ -1003,7 +1135,7 @@ export function Journal() {
                       Montant
                     </label>
                     <p className="text-lg font-bold text-primary">
-                      {selectedLine.montant.toLocaleString()} Ar
+                      {formatAr(selectedLine.montant)}
                     </p>
                   </div>
                 </div>
@@ -1056,6 +1188,41 @@ export function Journal() {
 // Sous-composants d'affichage (table / grid)
 // ---------------------------------------------------------------------------
 
+/** Ordre d'entrée PDF d'une écriture : relu depuis la base avant génération.
+ *  Accessible au comptable depuis le registre (il ne passe pas par l'écran
+ *  « Arrivée matériel »). */
+async function exporterOrdreEntreePdf(sourceId: string): Promise<void> {
+  try {
+    const entree = await fetchEntreeParId(sourceId);
+    await genererPdfOrdreEntree(construireOrdreEntree(entree));
+    toast.success(`Ordre d'entrée ${entree.reference} exporté en PDF`);
+  } catch {
+    toast.error("Impossible de générer l'Ordre d'entrée en PDF.");
+  }
+}
+
+function BoutonOrdreEntreePdf({
+  ligne,
+  pleineLargeur = false,
+}: {
+  ligne: JournalLigne;
+  pleineLargeur?: boolean;
+}) {
+  if (ligne.sens !== "Entrée" || !ligne.sourceId) return null;
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      onClick={() => void exporterOrdreEntreePdf(ligne.sourceId)}
+      className={pleineLargeur ? "w-full gap-1.5" : "gap-1.5"}
+      title="Télécharger l'Ordre d'entrée de cette écriture en PDF"
+    >
+      <FileDown className="h-3.5 w-3.5" />
+      Ordre d'entrée PDF
+    </Button>
+  );
+}
+
 function LigneRegistreTable({
   ligne,
   onViewDetails,
@@ -1064,7 +1231,13 @@ function LigneRegistreTable({
   onViewDetails: (ligne: JournalLigne) => void;
 }) {
   return (
-    <div className="border rounded-lg p-4 hover:bg-muted/20 transition-colors">
+    <div
+      className={`rounded-lg border border-border border-l-4 p-4 transition-colors hover:bg-muted/20 ${
+        ligne.sens === "Entrée"
+          ? "border-l-green-500/70"
+          : "border-l-red-500/70"
+      }`}
+    >
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex-1 space-y-3">
           {/* En-tête */}
@@ -1134,38 +1307,39 @@ function LigneRegistreTable({
               <div className="text-sm">
                 <span className="text-muted-foreground">P.U. :</span>
                 <span className="ml-2 font-medium">
-                  {ligne.prixUnitaire.toLocaleString()} Ar
+                  {formatAr(ligne.prixUnitaire)}
                 </span>
               </div>
               <div className="text-sm">
                 <span className="text-muted-foreground">Montant :</span>
                 <span className="ml-2 font-semibold text-primary">
-                  {ligne.montant.toLocaleString()} Ar
+                  {formatAr(ligne.montant)}
                 </span>
               </div>
             </div>
           </div>
         </div>
 
-        {/* Actions : Détails uniquement (pas de Modifier) */}
-        <div className="flex gap-2">
+        {/* Consultation seule : les écritures validées ne se modifient pas. */}
+        <div className="flex flex-wrap gap-2">
           <Button
             variant="outline"
             size="sm"
             onClick={() => onViewDetails(ligne)}
+            className="gap-1.5"
           >
-            <Eye className="h-4 w-4 mr-2" />
+            <Eye className="h-3.5 w-3.5" />
             Détails
           </Button>
-          {/* Bouton Modifier masqué : les écritures validées ne se modifient pas */}
+          <BoutonOrdreEntreePdf ligne={ligne} />
           <Button
             variant="outline"
             size="sm"
             disabled
             title="Cette écriture est figée ; elle ne peut pas être modifiée"
-            className="opacity-50 cursor-not-allowed"
+            className="opacity-50 cursor-not-allowed gap-1.5"
           >
-            <Edit className="h-4 w-4 mr-2" />
+            <Edit className="h-3.5 w-3.5" />
             Modifier
           </Button>
         </div>
@@ -1232,20 +1406,21 @@ function LigneRegistreGrid({
           <div className="flex justify-between text-sm">
             <span className="text-muted-foreground">Montant :</span>
             <span className="font-semibold text-primary">
-              {ligne.montant.toLocaleString()} Ar
+              {formatAr(ligne.montant)}
             </span>
           </div>
         </div>
 
-        <div className="flex items-center justify-between">
+        <div className="flex gap-2">
           <Button
             variant="outline"
             size="sm"
             onClick={() => onViewDetails(ligne)}
+            className="flex-1 gap-1.5"
           >
-            <Eye className="h-4 w-4" />
+            <Eye className="h-3.5 w-3.5" />
+            Détails
           </Button>
-          {/* Bouton Modifier masqué */}
           <Button
             variant="outline"
             size="sm"
@@ -1253,9 +1428,10 @@ function LigneRegistreGrid({
             title="Cette écriture est figée ; elle ne peut pas être modifiée"
             className="opacity-50 cursor-not-allowed"
           >
-            <Edit className="h-4 w-4" />
+            <Edit className="h-3.5 w-3.5" />
           </Button>
         </div>
+        <BoutonOrdreEntreePdf ligne={ligne} pleineLargeur />
       </CardContent>
     </Card>
   );

@@ -50,7 +50,7 @@ export function ListeSortiesARéceptionner({
         <Package className="msc-empty__icon" aria-hidden="true" />
         <h3 className="msc-empty__title">Aucune sortie à réceptionner</h3>
         <p className="msc-empty__description">
-          Aucune sortie effectuée avec trois signatures pour votre direction n'attend de réception.
+          Aucune sortie validée avec trois signatures pour votre direction n'attend de réception.
         </p>
       </div>
     );

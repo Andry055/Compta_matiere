@@ -73,6 +73,7 @@ interface FormState {
   email: string;
   phone: string;
   password: string;
+  confirmPassword: string;
   roleType: string;
   status: UserAccount["status"];
   fonction: string;
@@ -85,6 +86,7 @@ const EMPTY_FORM: FormState = {
   email: "",
   phone: "",
   password: "",
+  confirmPassword: "",
   roleType: "demandeur",
   status: "Actif",
   fonction: "",
@@ -116,11 +118,13 @@ export function UserAccountModal({
   const [enregistrement, setEnregistrement] = useState(false);
   const [erreur, setErreur] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setErreur("");
     setShowPassword(false);
+    setShowConfirmPassword(false);
     setForm(
       mode === "edit" && user
         ? {
@@ -128,6 +132,7 @@ export function UserAccountModal({
             email: user.email,
             phone: user.phone,
             password: "",
+            confirmPassword: "",
             roleType: user.roleType,
             status: user.status,
             fonction: user.fonction,
@@ -199,6 +204,7 @@ export function UserAccountModal({
     const phone = form.phone.trim();
     const fonction = form.fonction.trim();
     const motDePasse = form.password;
+    const confirmationMotDePasse = form.confirmPassword;
 
     if (username.length < 3) {
       setErreur("Le nom d'utilisateur doit comporter au moins 3 caractères.");
@@ -214,6 +220,10 @@ export function UserAccountModal({
     }
     if (mode === "edit" && motDePasse.length > 0 && motDePasse.length < 6) {
       setErreur("Le nouveau mot de passe doit comporter au moins 6 caractères.");
+      return;
+    }
+    if ((mode === "create" || motDePasse.length > 0) && motDePasse !== confirmationMotDePasse) {
+      setErreur("Les mots de passe ne correspondent pas.");
       return;
     }
     if (!directionChoisie) {
@@ -237,7 +247,9 @@ export function UserAccountModal({
       directionId: directionChoisie.id,
       department,
       fonction,
-      ...(motDePasse ? { password: motDePasse } : {}),
+      ...(motDePasse
+        ? { password: motDePasse, confirmPassword: confirmationMotDePasse }
+        : {}),
     };
 
     setEnregistrement(true);
@@ -503,6 +515,47 @@ export function UserAccountModal({
                       }
                     >
                       {showPassword ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="md:col-span-2">
+                <label className="mb-2 block text-sm text-muted-foreground">
+                  Confirmer le mot de passe {mode === "create" && "*"}
+                </label>
+                <div className="relative">
+                  <input
+                    type={showConfirmPassword ? "text" : "password"}
+                    value={form.confirmPassword}
+                    onChange={(e) =>
+                      changer("confirmPassword", e.target.value)
+                    }
+                    className="w-full rounded-lg border border-border bg-background py-2 pl-3 pr-12 focus:border-transparent focus:ring-2 focus:ring-ring"
+                    placeholder={
+                      mode === "edit"
+                        ? "Confirmer uniquement en cas de modification"
+                        : "Répéter le mot de passe"
+                    }
+                  />
+                  <div className="absolute right-2 top-1/2 flex -translate-y-1/2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setShowConfirmPassword(!showConfirmPassword)
+                      }
+                      className="p-1 text-muted-foreground transition-colors hover:text-foreground"
+                      aria-label={
+                        showConfirmPassword
+                          ? "Masquer la confirmation du mot de passe"
+                          : "Afficher la confirmation du mot de passe"
+                      }
+                    >
+                      {showConfirmPassword ? (
                         <EyeOff className="h-4 w-4" />
                       ) : (
                         <Eye className="h-4 w-4" />

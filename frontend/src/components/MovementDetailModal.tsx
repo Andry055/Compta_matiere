@@ -35,7 +35,12 @@ import { QRCodeSVG } from "qrcode.react";
 import { Message } from "./ui/message";
 import { getAllDemandes } from "../lib/demandes";
 import { User } from "../App";
-import { rejeterEntree, signerEntree, type ControleLignePayload } from "../lib/api";
+import {
+  fetchEntreeParId,
+  rejeterEntree,
+  signerEntree,
+  type ControleLignePayload,
+} from "../lib/api";
 import { getHistoriqueAffectations } from "../lib/transfers";
 import {
   construireOrdreEntree,
@@ -331,7 +336,10 @@ export function MovementDetailModal({
     setBusyDoc("pdf");
     setErreur("");
     try {
-      await genererPdfOrdreEntree(construireOrdreEntree(entree), action);
+      // Le document est construit depuis l'entrée RELUE en base (relations
+      // direction/service, champs administratifs, lignes et signatures à jour).
+      const fraiche = await fetchEntreeParId(entree.id).catch(() => entree);
+      await genererPdfOrdreEntree(construireOrdreEntree(fraiche), action);
     } catch {
       setErreur("Génération du PDF impossible.");
     } finally {
@@ -345,7 +353,8 @@ export function MovementDetailModal({
     setBusyDoc("excel");
     setErreur("");
     try {
-      await genererExcelOrdreEntree(construireOrdreEntree(entree));
+      const fraiche = await fetchEntreeParId(entree.id).catch(() => entree);
+      await genererExcelOrdreEntree(construireOrdreEntree(fraiche));
     } catch {
       setErreur("Génération du fichier Excel impossible.");
     } finally {
@@ -576,10 +585,8 @@ export function MovementDetailModal({
                       )}
                     />
                     <InfoField label="Matériel" value={entree!.materiel} />
-                    <InfoField label="Catégorie" value={entree!.categorie} />
                     <InfoField label="Quantité" value={entree!.quantite} />
                     <InfoField label="Fournisseur" value={entree!.fournisseur} />
-                    <InfoField label="N° facture" value={entree!.numeroFacture} />
                     <InfoField label="Direction" value={entree!.direction} />
                     <InfoField label="Service" value={entree!.service} />
                     <InfoField

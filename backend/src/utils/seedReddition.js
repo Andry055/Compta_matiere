@@ -196,9 +196,6 @@ async function seedReddition(strapi) {
         reference,
         date_entree: def.date,
         statut: 'validee',
-        numero_facture: def.facture,
-        date_facture: def.date,
-        piece_justificative: def.facture,
         fournisseur: fournisseurs.indexOf(fournisseur) >= 0 ? fournisseur.id : null,
         responsable: 'Rakotomalala Hery',
         depositaire_signed: true,
@@ -211,10 +208,8 @@ async function seedReddition(strapi) {
         date_signature_chef_service_1: def.date,
         date_signature_chef_service_2: def.date,
         budget_general: 'BUDGET GENERAL',
-        soa: '00-32-0-110-00000',
         type_operation: 'materiel_en_service',
         total: totalLignes,
-        numero_ordre_journal: `OJ-${def.annee}-${String(def.seq).padStart(3, '0')}`,
       },
     });
 

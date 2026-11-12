@@ -3,7 +3,7 @@
 //
 //  - PDF réel (jsPDF + autoTable) : pas une capture d'écran, un document
 //    imprimable A4 avec en-tête administratif, Direction/Service, références
-//    administratives, fournisseur, facture, tableau des matériels, totaux,
+//    fournisseur, bon de livraison, tableau des matériels, totaux,
 //    déclaration de prise en charge, responsables, statut, QR Code, date et
 //    historique de validation.
 //  - Excel .xlsx réel (exceljs) : A4, orientation paysage, cellules fusionnées,
@@ -48,6 +48,19 @@ export interface OrdreEntreeSignature {
   date?: string;
 }
 
+/**
+ * Rôles de validation de l'Ordre d'entrée du flux « Arrivée matériel ».
+ * En base, les colonnes `chef_service_1` et `chef_service_2` portent les
+ * signatures du magasinier et du chef logistique (voir `entree.sign()` côté
+ * backend) : le document affiche ces rôles, jamais « Chef de service 1/2 »,
+ * avec les noms enregistrés dans `signataire_chef_service_1/2`.
+ */
+const ROLES_VALIDATION_ARRIVEE = [
+  "Dépositaire du service",
+  "Magasinier",
+  "Chef logistique",
+] as const;
+
 export interface OrdreEntreeDocument {
   reference: string;
   dateEntree: string;
@@ -58,7 +71,6 @@ export interface OrdreEntreeDocument {
   chefService1: string;
   chefService2: string;
   fournisseur: string;
-  numeroFacture: string;
   lignes: OrdreEntreeLigne[];
   total: number;
   statut: string;
@@ -120,7 +132,7 @@ export function construireOrdreEntree(e: EntreeRecord): OrdreEntreeDocument {
           quantite: Number(l.quantite) || 0,
           prixUnitaire: Number(l.prixUnitaire) || 0,
           valeur: Number(l.montant) || 0,
-          piece: l.pieceJustificative || e.numeroFacture || "—",
+          piece: l.pieceJustificative || e.admin?.bonLivraison || "—",
           observation: l.observation || "—",
         }))
       : [
@@ -133,7 +145,7 @@ export function construireOrdreEntree(e: EntreeRecord): OrdreEntreeDocument {
             quantite: e.quantite,
             prixUnitaire: 0,
             valeur: Number(e.total) || 0,
-            piece: e.numeroFacture,
+            piece: e.admin?.bonLivraison || "—",
             observation: "—",
           },
         ];
@@ -141,8 +153,8 @@ export function construireOrdreEntree(e: EntreeRecord): OrdreEntreeDocument {
   const total =
     e.total ?? lignes.reduce((s, l) => s + (Number(l.valeur) || 0), 0);
 
-  const signatures: OrdreEntreeSignature[] = getSignaturesEntree(e).map((s) => ({
-    label: s.label,
+  const signatures: OrdreEntreeSignature[] = getSignaturesEntree(e).map((s, index) => ({
+    label: ROLES_VALIDATION_ARRIVEE[index] || s.label,
     nom:
       e.signataires?.[
         s.key === "depositaire"
@@ -204,7 +216,6 @@ export function construireOrdreEntree(e: EntreeRecord): OrdreEntreeDocument {
     chefService1,
     chefService2,
     fournisseur: e.fournisseur,
-    numeroFacture: e.numeroFacture,
     lignes,
     total,
     statut,
@@ -273,27 +284,63 @@ function dessinerGrille(
     });
   });
   return y + lignes.length * hLigne;
+}/** Emblème officiel de l'en-tête (fichier carré 64 × 64 px). */
+const LOGO_METFOP_URL = new URL(
+  "../../assets/LogoMETFOP.png",
+  import.meta.url
+).href;
+let logoMtefopCache: string | null | undefined;
+
+/**
+ * Charge l'emblème en data URL, une seule fois. Un échec (fichier absent,
+ * réseau) ne bloque jamais la génération : le PDF sort simplement sans logo.
+ */
+async function chargerLogoMtefop(): Promise<string | null> {
+  if (logoMtefopCache !== undefined) return logoMtefopCache;
+  try {
+    const reponse = await fetch(LOGO_METFOP_URL);
+    if (!reponse.ok) throw new Error("Logo indisponible");
+    const blob = await reponse.blob();
+    logoMtefopCache = await new Promise<string>((resolve, reject) => {
+      const lecteur = new FileReader();
+      lecteur.onload = () => resolve(String(lecteur.result));
+      lecteur.onerror = () => reject(lecteur.error);
+      lecteur.readAsDataURL(blob);
+    });
+  } catch {
+    logoMtefopCache = null;
+  }
+  return logoMtefopCache;
 }
 
 export type ActionPdf = "download" | "preview";
-
 export async function genererPdfOrdreEntree(
   ordre: OrdreEntreeDocument,
   action: ActionPdf = "download"
 ): Promise<void> {
   const doc = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
   const qrDataUrl = await genererQrDataUrl(ordre.qrValeur);
+  const logoMtefop = await chargerLogoMtefop();
 
   // ---------------------------------------------------------------- en-tête
   doc.setTextColor(15, 23, 42);
+  if (logoMtefop) {
+    try {
+      doc.addImage(logoMtefop, "PNG", PDF_MARGE, 8.5, 10, 10);
+    } catch {
+      // Image illisible : on garde l'en-tête texte, le document reste valide.
+    }
+  }
+  // Sans logo, le bloc ministère conserve sa position d'origine.
+  const xEnteteGauche = PDF_MARGE + (logoMtefop ? 13 : 0);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(8);
-  doc.text("MINISTÈRE DE LA FONCTION PUBLIQUE", PDF_MARGE, 12);
-  doc.text("DE LA RÉFORME DE L'ADMINISTRATION", PDF_MARGE, 15.8);
-  doc.text("DU TRAVAIL ET DES LOIS SOCIALES", PDF_MARGE, 19.6);
+  doc.text("MINISTÈRE DE LA FONCTION PUBLIQUE", xEnteteGauche, 12);
+  doc.text("DE LA RÉFORME DE L'ADMINISTRATION", xEnteteGauche, 15.8);
+  doc.text("DU TRAVAIL ET DES LOIS SOCIALES", xEnteteGauche, 19.6);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7.5);
-  doc.text("Budget général", PDF_MARGE, 25);
+  doc.text("Budget général", xEnteteGauche, 25);
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(8.5);
@@ -341,45 +388,29 @@ export async function genererPdfOrdreEntree(
     align: "center",
   });
 
-  // ------------------------------------------- grille administrative (9 lignes)
+  // ------------------------------------------- grille administrative (5 lignes)
   const admin = ordre.admin;
   let y = 62;
   y = dessinerGrille(
     doc,
     [
       [
-        { label: "Numéro du chapitre", value: admin?.numeroChapitre },
-        { label: "N° d'ordre du journal", value: admin?.numeroOrdreJournal },
-      ],
-      [
-        { label: "Libellé du chapitre", value: admin?.libelleChapitre },
         { label: "Date", value: dateFr(ordre.dateEntree) },
-      ],
-      [
-        {
-          label: "Subdivision du chapitre",
-          value: admin?.subdivisionChapitre,
-        },
-        { label: "SOA", value: admin?.soa },
-      ],
-      [
         { label: "Direction", value: ordre.direction },
+      ],
+      [
         { label: "Service", value: ordre.service },
+        { label: "Fournisseur", value: ordre.fournisseur },
       ],
       [
         { label: "Dépositaire du service", value: ordre.depositaire },
-        { label: "Chef de service 1", value: ordre.chefService1 },
+        { label: "Magasinier", value: ordre.chefService1 },
       ],
       [
-        { label: "Chef de service 2", value: ordre.chefService2 },
+        { label: "Chef logistique", value: ordre.chefService2 },
         { label: "Demandeur", value: ordre.demandeur },
       ],
       [
-        { label: "Fournisseur", value: ordre.fournisseur },
-        { label: "N° facture", value: ordre.numeroFacture },
-      ],
-      [
-        { label: "Date de facture", value: dateFr(admin?.dateFacture) },
         {
           label: "Bon de livraison",
           value: admin?.bonLivraison
@@ -390,10 +421,7 @@ export async function genererPdfOrdreEntree(
               }`
             : "",
         },
-      ],
-      [
-        { label: "Motif de l'entrée", value: admin?.motifEntree },
-        { label: "Pièce justificative", value: admin?.pieceJustificative },
+        { label: "Observations", value: admin?.observations },
       ],
     ].map((paire) => paire as [GrilleCell, GrilleCell]),
     y
@@ -514,8 +542,8 @@ export async function genererPdfOrdreEntree(
   const blocs: Array<{ label: string; sig: OrdreEntreeSignature | undefined }> =
     [
       { label: "DÉPOSITAIRE DU SERVICE", sig: ordre.signatures[0] },
-      { label: "CHEF DE SERVICE 1", sig: ordre.signatures[1] },
-      { label: "CHEF DE SERVICE 2", sig: ordre.signatures[2] },
+      { label: "MAGASINIER", sig: ordre.signatures[1] },
+      { label: "CHEF LOGISTIQUE", sig: ordre.signatures[2] },
     ];
   blocs.forEach((bloc, i) => {
     const x = PDF_MARGE + i * (boiteW + 4);
@@ -534,7 +562,7 @@ export async function genererPdfOrdreEntree(
         ? bloc.sig.nom
         : bloc.label === "DÉPOSITAIRE DU SERVICE"
         ? ordre.depositaire
-        : bloc.label === "CHEF DE SERVICE 1"
+        : bloc.label === "MAGASINIER"
         ? ordre.chefService1
         : ordre.chefService2
     );
@@ -785,22 +813,18 @@ export async function genererExcelOrdreEntree(
   };
 
   const admin = ordre.admin;
-  infoLigne("Numéro du chapitre", admin?.numeroChapitre || "—", "N° d'ordre du journal", admin?.numeroOrdreJournal || "—");
-  infoLigne("Libellé du chapitre", admin?.libelleChapitre || "—", "Date", dateFr(ordre.dateEntree));
-  infoLigne("Subdivision du chapitre", admin?.subdivisionChapitre || "—", "SOA", admin?.soa || "—");
-  infoLigne("Direction", ordre.direction, "Service", ordre.service);
-  infoLigne("Dépositaire du service", ordre.depositaire, "Chef de service 1", ordre.chefService1);
-  infoLigne("Chef de service 2", ordre.chefService2, "Demandeur", ordre.demandeur);
-  infoLigne("Fournisseur", ordre.fournisseur, "N° facture", ordre.numeroFacture);
+  infoLigne("Date", dateFr(ordre.dateEntree), "Direction", ordre.direction);
+  infoLigne("Service", ordre.service, "Fournisseur", ordre.fournisseur);
+  infoLigne("Dépositaire du service", ordre.depositaire, "Magasinier", ordre.chefService1);
+  infoLigne("Chef logistique", ordre.chefService2, "Demandeur", ordre.demandeur);
   infoLigne(
-    "Date de facture",
-    dateFr(admin?.dateFacture),
     "Bon de livraison",
     admin?.bonLivraison
       ? `${admin.bonLivraison}${admin.dateBonLivraison ? ` du ${dateFr(admin.dateBonLivraison)}` : ""}`
-      : "—"
+      : "—",
+    "Observations",
+    admin?.observations || "—"
   );
-  infoLigne("Motif de l'entrée", admin?.motifEntree || "—", "Pièce justificative", admin?.pieceJustificative || ordre.numeroFacture);
   ligne += 1;
 
   // ------------------------------------------------------ tableau des matériels
@@ -907,8 +931,8 @@ export async function genererExcelOrdreEntree(
 
   const blocs: Array<{ plage: [string, string]; label: string; sig: OrdreEntreeSignature | undefined; nom: string }> = [
     { plage: ["A", "D"], label: "DÉPOSITAIRE DU SERVICE", sig: ordre.signatures[0], nom: ordre.depositaire },
-    { plage: ["E", "G"], label: "CHEF DE SERVICE 1", sig: ordre.signatures[1], nom: ordre.chefService1 },
-    { plage: ["H", "J"], label: "CHEF DE SERVICE 2", sig: ordre.signatures[2], nom: ordre.chefService2 },
+    { plage: ["E", "G"], label: "MAGASINIER", sig: ordre.signatures[1], nom: ordre.chefService1 },
+    { plage: ["H", "J"], label: "CHEF LOGISTIQUE", sig: ordre.signatures[2], nom: ordre.chefService2 },
   ];
   const rLabel = ligne;
   const rNom = ligne + 1;

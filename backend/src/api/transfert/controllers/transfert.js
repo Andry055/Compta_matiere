@@ -34,6 +34,7 @@ const {
   DEMANDEUR_ROLE,
   ADMIN_ROLE,
 } = require('../../../utils/roleGuard');
+const { circuitTransfert } = require('../utils/signatureRule');
 
 const TRANSFERT_UID = 'api::transfert.transfert';
 const MOUVEMENT_UID = 'api::mouvement.mouvement';
@@ -72,12 +73,6 @@ const SIGNATURE_ROLES = {
   },
 };
 
-/** Circuit des NOUVEAUX transferts (Direction → Direction), dans l'ordre. */
-const NOUVEAU_CIRCUIT = ['responsable_transfert', 'depositaire', 'logistique'];
-
-/** Circuit des ANCIENS transferts (encore porteurs de chefs de service). */
-const ANCIEN_CIRCUIT = ['responsable_transfert', 'depositaire', 'chef_service_1', 'chef_service_2'];
-
 /**
  * Rôles autorisés pour signer `roleKey` (cohérent avec le frontend
  * frontend/src/lib/transferts.ts -> peutValiderTransfert) :
@@ -112,27 +107,6 @@ function badRequest(ctx, message) {
     error: { status: 400, name: 'ValidationError', message },
   };
   return ctx.body;
-}
-
-/**
- * Circuit de validation attendu pour UN transfert, dans l'ordre.
- *
- * Les anciens enregistrements (créés avant la suppression des deux chefs de
- * service) portent encore leurs responsables / signatures de chef : circuit à
- * 4. Les nouveaux transferts (Direction → Direction) n'en portent pas : 3
- * (Responsable du transfert, Dépositaire, Logistique).
- * Même règle que `clesAttendues()` côté frontend.
- */
-function circuitTransfert(transfert) {
-  const ancienCircuit =
-    !!transfert.chef_service_1 ||
-    !!transfert.chef_service_2 ||
-    transfert.chef_service_1_signed === true ||
-    transfert.chef_service_2_signed === true ||
-    !!transfert.date_signature_chef_service_1 ||
-    !!transfert.date_signature_chef_service_2;
-
-  return ancienCircuit ? ANCIEN_CIRCUIT : NOUVEAU_CIRCUIT;
 }
 
 /** Nombre de signatures déjà posées SUR LE CIRCUIT attendu. */

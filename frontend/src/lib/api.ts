@@ -219,7 +219,9 @@ export async function strapiLogin(
   try {
     const { data } = await api.post(
       "/api/auth/local",
-      { identifier, password },
+      // Un espace copié avec l'email rend l'identifiant inconnu de Strapi
+      // (400 « Invalid identifier or password »).
+      { identifier: identifier.trim(), password },
       { timeout: 5000 }
     );
     if (data && data.jwt && data.user) {
@@ -230,7 +232,14 @@ export async function strapiLogin(
     return { ok: false, code: 'auth_echec' };
   } catch (err: unknown) {
     if (axios.isAxiosError(err)) {
-      if (err.response?.status === 403 || err.response?.status === 401) {
+      // Strapi répond 400 « Invalid identifier or password » à une connexion
+      // refusée (et 401/403 selon la configuration) : ce sont des échecs
+      // d'authentification, pas des pannes réseau.
+      if (
+        err.response?.status === 400 ||
+        err.response?.status === 401 ||
+        err.response?.status === 403
+      ) {
         return { ok: false, code: 'auth_echec', status: err.response.status };
       }
     }
@@ -392,35 +401,23 @@ function mapEntree(row: StrapiEntity & StrapiEntreeChamps): EntreeRecord {
 
   const admin: EntreeAdmin = {
     ...ENTREE_ADMIN_VIDE,
-    numeroChapitre: row.numero_chapitre || "",
-    libelleChapitre: row.libelle_chapitre || "",
-    subdivisionChapitre: row.subdivision_chapitre || "",
-    numeroOrdreJournal: row.numero_ordre_journal || "",
     budgetGeneral: row.budget_general || "",
-    soa: row.soa || "",
     typeOperation: (row.type_operation as EntreeAdmin["typeOperation"]) || "",
     adresseFournisseur: row.adresse_fournisseur || "",
-    dateFacture: row.date_facture || "",
     bonLivraison: row.bon_livraison || "",
     dateBonLivraison: row.date_bon_livraison || "",
-    motifEntree: row.motif_entree || "",
     observations: row.observations || row.notes || "",
     referenceMarche: row.reference_marche || "",
-    pieceJustificative: row.piece_justificative || "",
     declarationNom: row.declaration_nom || "",
     declarationFonction: row.declaration_fonction || "",
     declarationDate: row.declaration_date || "",
   };
 
   const documents: DocumentRef[] = [];
-  if (row.numero_facture)
-    documents.push({ nom: row.numero_facture, type: "Facture / pièce justificative" });
   if (row.bon_livraison)
     documents.push({ nom: row.bon_livraison, type: "Bon de livraison" });
   if (row.reference_marche)
     documents.push({ nom: row.reference_marche, type: "Marché / convention" });
-  if (row.piece_justificative)
-    documents.push({ nom: row.piece_justificative, type: "Pièce justificative" });
 
   const lignesMappees: EntreeLigne[] = lignes.map((l, i) => ({
     numeroOrdre: l.numero_ordre ?? i + 1,
@@ -547,9 +544,13 @@ function mapSortie(row: StrapiEntity): SortieRecord {
     direction: row.direction?.nom_direction || "—",
     directionId: row.direction?.documentId || undefined,
     demandeId: row.demande?.id,
+    demandeReference: row.demande?.reference || undefined,
     demandeur,
-    beneficiaire: row.beneficiaire || "—",
-    responsable: row.responsable || "—",
+    // Bénéficiaire : saisi à la création ; à défaut, la base porte le détenteur
+    // nommé lors de la remise, sinon le demandeur de la demande liée.
+    beneficiaire: row.beneficiaire || row.detenteur_nom || demandeur || "—",
+    // Responsable : champ de l'ordre, sinon le validateur de la demande liée.
+    responsable: row.responsable || row.demande?.valide_par || "—",
     statut: STATUTS_SORTIE_API[row.statut || ""] || "Demandée",
     // Circuit à 3 signatures : ces drapeaux n'étaient jamais mappés, la carte
     // affichait donc toujours « ○ » (jamais de ✓) quel que soit l'état réel.
@@ -697,6 +698,35 @@ export async function fetchEntrees(): Promise<EntreeRecord[] | null> {
   return resultat.ok ? resultat.entrees : null;
 }
 
+/**
+ * Relit UNE entrée depuis Strapi par son documentId.
+ *
+ * Les documents PDF/Excel ne doivent jamais être générés à partir d'une copie
+ * de liste potentiellement ancienne : cet appel garantit que les champs
+ * administratifs, les lignes et les signatures imprimés viennent de la base.
+ */
+export async function fetchEntreeParId(
+  documentId: string
+): Promise<EntreeRecord> {
+  const { data } = await api.get(`/api/entrees/${documentId}`, {
+    timeout: 5000,
+    params: {
+      populate: {
+        fournisseur: true,
+        direction: true,
+        service: true,
+        lignes: {
+          populate: {
+            materiel: { populate: ["categorie"] },
+            photos: true,
+          },
+        },
+      },
+    },
+  });
+  return mapEntree(data.data);
+}
+
 // ---------------------------------------------------------------------------
 // Entrées : création, signature, rejet (validation à 3 signatures)
 // ---------------------------------------------------------------------------
@@ -704,7 +734,6 @@ export async function fetchEntrees(): Promise<EntreeRecord[] | null> {
 export interface NouvelleEntreePayload {
   reference?: string;
   date_entree: string;
-  numero_facture?: string;
   fournisseur_id?: string;
   direction_id?: string;
   service_id?: string;
@@ -733,21 +762,13 @@ export interface NouvelleEntreePayload {
     observations?: string;
     materiel_id?: string;
   }>;
-  numero_chapitre?: string;
-  libelle_chapitre?: string;
-  subdivision_chapitre?: string;
-  numero_ordre_journal?: string;
   budget_general?: string;
-  soa?: string;
   type_operation?: string;
   adresse_fournisseur?: string;
-  date_facture?: string;
   bon_livraison?: string;
   date_bon_livraison?: string;
-  motif_entree?: string;
   observations?: string;
   reference_marche?: string;
-  piece_justificative?: string;
   declaration_nom?: string;
   declaration_fonction?: string;
   declaration_date?: string;
@@ -1075,6 +1096,10 @@ export async function creerMateriel(payload: {
   designation: string;
   nomenclature?: string;
   valeur_unitaire?: number;
+  /** Rattachement organisationnel optionnel de la fiche. */
+  direction?: string;
+  service?: string;
+  localisation?: string;
 }): Promise<MaterialOption> {
   const { data } = await api.post("/api/materials", { data: payload });
   return mapMateriel(data?.data ?? {});
@@ -1325,6 +1350,12 @@ export interface MaterialOption {
   nomenclature?: string;
   /** Statut serveur : en_stock / distribue / maintenance / reforme / sortie. */
   statut?: string;
+  /** Direction de rattachement de la fiche (relation `direction`, peuplée). */
+  direction?: string;
+  /** Service de rattachement de la fiche (relation `service`, peuplée). */
+  service?: string;
+  /** Localisation de la fiche (champ `localisation` du modèle material). */
+  localisation?: string;
   dateCreation?: string;
   /** Photo de RÉFÉRENCE de la fiche (champ media `photos` de material).
    *  URL absolue déjà normalisée — la première sert de vignette. Optionnel :
@@ -1452,6 +1483,9 @@ interface StrapiLigneMateriel {
   quantite_stock?: number | null;
   valeur_unitaire?: number | null;
   categorie?: { nom?: string } | null;
+  direction?: { nom_direction?: string | null } | null;
+  service?: { nom_service?: string | null } | null;
+  localisation?: string | null;
   createdAt?: string;
   /** Champ media `photos` (photo de référence de la fiche) : peuplé seulement
    *  si le client le demande — URL Strapi, normalisée en URL absolue. */
@@ -1472,6 +1506,9 @@ function mapMateriel(row: StrapiLigneMateriel): MaterialOption {
     valeurUnitaire: row.valeur_unitaire ?? undefined,
     nomenclature: row.nomenclature || undefined,
     statut: row.statut || undefined,
+    direction: row.direction?.nom_direction || undefined,
+    service: row.service?.nom_service || undefined,
+    localisation: row.localisation || undefined,
     dateCreation: row.createdAt || undefined,
     // Photos de référence : la PREMIÈRE sert de vignette (pas de galerie).
     // Aucune photo = tableau vide, jamais une erreur d'affichage.
@@ -1549,7 +1586,9 @@ export async function fetchMaterialsOrThrow(): Promise<MaterialOption[]> {
         sort: "designation:asc",
         // `photos` : photo de référence de la fiche — sans ce populate la
         // vignette serait toujours vide après un simple rechargement.
-        populate: ["categorie", "photos"],
+        // `direction` / `service` : rattachement organisationnel de la fiche,
+        // affiché dans l'écran Équipements (colonnes Direction / Service).
+        populate: ["categorie", "photos", "direction", "service"],
       },
       timeout: 5000,
     });
@@ -1847,6 +1886,28 @@ export async function countSortiesPourPreparation(): Promise<number | null> {
 
     // Avec pagination[withCount]=true, la réponse contient un objet meta.pagination
     // avec le compte total
+    return data?.meta?.pagination?.total ?? 0;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Compte les ordres en attente de la signature du dépositaire : le magasinier
+ * a signé, le dépositaire n'a pas encore signé, et l'ordre reste en préparation.
+ */
+export async function countSortiesASignerDepositaire(): Promise<number | null> {
+  try {
+    const { data } = await api.get("/api/sorties", {
+      timeout: 5000,
+      params: {
+        "filters[statut][$eq]": "en_preparation",
+        "filters[magasinier_signed][$eq]": true,
+        "filters[depositaire_signed][$eq]": false,
+        "pagination[pageSize]": 1,
+        "pagination[withCount]": true,
+      },
+    });
     return data?.meta?.pagination?.total ?? 0;
   } catch {
     return null;
@@ -2273,6 +2334,18 @@ interface RowMouvement {
     detenteur_fonction?: string | null;
     service?: { nom_service?: string | null } | null;
     direction?: { nom_direction?: string | null; abreviation?: string | null } | null;
+    /** DEMANDE liée : source du détenteur/fonction/service à la création. */
+    demande?: {
+      reference?: string | null;
+      detenteur_nom?: string | null;
+      detenteur_fonction?: string | null;
+      service?: { nom_service?: string | null } | null;
+      direction?: { nom_direction?: string | null; abreviation?: string | null } | null;
+      lignes?: Array<{
+        designation?: string | null;
+        detenteur?: string | null;
+      }> | null;
+    } | null;
     lignes?: Array<{
       designation?: string | null;
       quantite?: number | null;
@@ -2299,6 +2372,8 @@ export interface MouvementPiece {
   /** Sortie uniquement : détenteur du matériel. */
   detenteur?: string;
   detenteurFonction?: string;
+  /** Sortie liée à une demande : référence de la demande d'origine. */
+  demandeReference?: string;
   lignes: MouvementLigne[];
 }
 
@@ -2344,6 +2419,27 @@ function nomDirectionMouvement(
 
 /** N° de série : référence de la 1ʳᵉ ligne d'entrée, sinon série de la fiche
  *  matériel de la ligne (entrée ou sortie). */
+/**
+ * « Nom, fonction » → { nom, fonction }.
+ *
+ * La saisie libre du détenteur dans une ligne de demande combine les deux
+ * (`detenteur` = « Rakoto, CHEF SERVICE REFORME »). On ne sépare QUE sur le
+ * premier séparateur, et une valeur sans séparateur reste un nom entier.
+ */
+function separerDetenteur(valeur?: string | null): {
+  nom: string;
+  fonction: string;
+} {
+  const texte = (valeur || "").trim();
+  if (!texte) return { nom: "", fonction: "" };
+  const separateur = texte.indexOf(",");
+  if (separateur < 0) return { nom: texte, fonction: "" };
+  return {
+    nom: texte.slice(0, separateur).trim(),
+    fonction: texte.slice(separateur + 1).trim(),
+  };
+}
+
 /** Pièce liée : l'entrée (arrivée matériel) sinon la sortie. */
 function pieceDuMouvement(row: RowMouvement): MouvementPiece | undefined {
   const entree = row.entree;
@@ -2363,13 +2459,50 @@ function pieceDuMouvement(row: RowMouvement): MouvementPiece | undefined {
   }
   const sortie = row.sortie;
   if (sortie) {
+    const demande = sortie.demande;
+    // Détenteur : la SORTIE le porte après la remise ; sinon il vient de la
+    // DEMANDE liée (en-tête, à défaut la ligne du matériel concerné). Le lien
+    // est celui enregistré en base (sorties_demande_lnk).
+    const detenteursParDesignation = new Map<string, string>();
+    for (const ligne of demande?.lignes ?? []) {
+      const designation = (ligne.designation || "").trim().toLowerCase();
+      const detenteur = (ligne.detenteur || "").trim();
+      if (designation && detenteur) {
+        detenteursParDesignation.set(designation, detenteur);
+      }
+    }
+    const premiereLigne = (sortie.lignes ?? [])[0];
+    const designationPremiere = (
+      premiereLigne?.designation ||
+      premiereLigne?.materiel?.designation ||
+      ""
+    )
+      .trim()
+      .toLowerCase();
+    const depuisLigne = separerDetenteur(
+      detenteursParDesignation.get(designationPremiere)
+    );
+
     return {
       documentId: sortie.documentId,
       reference: sortie.reference || "—",
-      direction: nomDirectionMouvement(sortie.direction) || "—",
-      service: sortie.service?.nom_service || "—",
-      detenteur: sortie.detenteur_nom || "",
-      detenteurFonction: sortie.detenteur_fonction || "",
+      direction:
+        nomDirectionMouvement(sortie.direction) ||
+        nomDirectionMouvement(demande?.direction) ||
+        "—",
+      service:
+        sortie.service?.nom_service ||
+        demande?.service?.nom_service ||
+        "—",
+      detenteur:
+        (sortie.detenteur_nom || "").trim() ||
+        (demande?.detenteur_nom || "").trim() ||
+        depuisLigne.nom,
+      detenteurFonction:
+        (sortie.detenteur_fonction || "").trim() ||
+        (demande?.detenteur_fonction || "").trim() ||
+        depuisLigne.fonction,
+      demandeReference: demande?.reference || undefined,
       lignes: (sortie.lignes ?? []).map((l) => ({
         designation: l.designation || l.materiel?.designation || "—",
         quantite: Number(l.quantite) || 0,
@@ -2422,7 +2555,7 @@ const PARAMS_MOUVEMENTS = {
  * (direction, lignes, matériel) ; si l'API refuse un populate (permission d'un
  * rôle), un second appel SANS populate garde la liste utilisable.
  */
-export async function fetchMouvements(): Promise<MouvementRecord[] | null> {
+export async function fetchMouvements(): Promise<MouvementRecord[]> {
   try {
     const { data } = await api.get("/api/mouvements", {
       params: {
@@ -2440,6 +2573,14 @@ export async function fetchMouvements(): Promise<MouvementRecord[] | null> {
             populate: {
               direction: true,
               service: true,
+              // DEMANDE liée : détenteur/fonction/service d'origine.
+              demande: {
+                populate: {
+                  direction: true,
+                  service: true,
+                  lignes: true,
+                },
+              },
               lignes: { populate: { materiel: true } },
             },
           },
@@ -2451,8 +2592,8 @@ export async function fetchMouvements(): Promise<MouvementRecord[] | null> {
     try {
       const { data } = await api.get("/api/mouvements", { params: PARAMS_MOUVEMENTS });
       return (data?.data ?? []).map(mapMouvement);
-    } catch {
-      return null;
+    } catch (fallbackError) {
+      throw fallbackError;
     }
   }
 }

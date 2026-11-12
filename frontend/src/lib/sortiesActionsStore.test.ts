@@ -16,6 +16,7 @@ vi.mock("./api", async (importOriginal) => {
   return {
     ...actual,
     countSortiesPourPreparation: vi.fn(),
+    countSortiesASignerDepositaire: vi.fn(),
     fetchOrdresPourAlertes: vi.fn(),
     fetchAllSortiesOrThrow: vi.fn(),
   };

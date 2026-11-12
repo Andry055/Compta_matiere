@@ -1,24 +1,16 @@
 import {
   TrendingUp,
-  TrendingDown,
   AlertTriangle,
   Package,
   Building,
   Clipboard,
   Shield,
-  Calendar,
-  Users,
-  Eye,
   Check,
-  X,
-  Clock,
-  FileText,
   ChevronRight,
   BookOpen,
   Euro,
   BarChart3,
   Hash,
-  Activity,
   ArrowDownToLine,
   ArrowUpFromLine,
   Inbox,
@@ -29,16 +21,21 @@ import {
 import { useEffect, useState, type CSSProperties } from "react";
 import { User } from "../App";
 import { AllEquipmentModal } from "./AllEquipmentModal";
-import { mockRequests } from "../lib/requests";
 import {
   entreeRecords,
   sortieRecords,
-  getRecentActivity,
   getStatistiquesSorties,
   sortiesPerimetre,
   getStatutEntreeAffiche,
+  statutEntreeBadge,
   ActivityItem,
 } from "../lib/movements";
+import {
+  useDashboardLive,
+  construireActiviteRecente,
+  moisCourant,
+  entreeDuMois,
+} from "../lib/useDashboardLive";
 import { Message } from "./ui/message";
 import {
   getDemandesForUser,
@@ -53,70 +50,6 @@ import {
 } from "../lib/useMaterialsLive";
 import { formatDelaiSyncExact } from "../lib/lastSync";
 import { Button } from "./ui/button";
-
-interface JournalMovement {
-  id: number;
-  numeroOrdre: string;
-  designation: string;
-  pieceJustificative: string;
-  origine: string;
-  valeurTotale: number;
-  statut: "en_stock" | "distribue" | "maintenance" | "reforme";
-  dateEntree: string;
-  espece: string;
-  nomenclature: string;
-}
-
-const mockJournalMovements: JournalMovement[] = [
-  {
-    id: 1,
-    numeroOrdre: "2024-001",
-    designation: "Ordinateur portable professionnel",
-    pieceJustificative: "BC-2024-015",
-    origine: "TechnoFournisseur SARL",
-    valeurTotale: 6000,
-    statut: "en_stock",
-    dateEntree: "2024-01-15",
-    espece: "Informatique",
-    nomenclature: "INFO-001",
-  },
-  {
-    id: 2,
-    numeroOrdre: "2024-002",
-    designation: "Imprimante laser couleur",
-    pieceJustificative: "BC-2024-016",
-    origine: "Bureau Solutions",
-    valeurTotale: 900,
-    statut: "distribue",
-    dateEntree: "2024-01-16",
-    espece: "Bureautique",
-    nomenclature: "BUR-002",
-  },
-  {
-    id: 3,
-    numeroOrdre: "2024-003",
-    designation: "Téléphones IP Cisco",
-    pieceJustificative: "DON-2024-001",
-    origine: "Donation Entreprise Partenaire",
-    valeurTotale: 1800,
-    statut: "en_stock",
-    dateEntree: "2024-01-17",
-    espece: "Communication",
-    nomenclature: "COMM-001",
-  },
-  {
-    id: 4,
-    numeroOrdre: "2024-004",
-    designation: "Écrans Dell UltraSharp 24 pouces",
-    pieceJustificative: "BC-2024-017",
-    origine: "Digital Store",
-    valeurTotale: 2560,
-    statut: "en_stock",
-    dateEntree: "2024-01-18",
-    espece: "Informatique",
-    nomenclature: "INFO-003",
-  },
-];
 
 function getActivityIcon(type: ActivityItem["type"]) {
   switch (type) {
@@ -432,9 +365,17 @@ export function Dashboard({ user }: { user?: User }) {
 
   // Fonctionnalité : espace dédié au profil Demandeur
   const isDemandeur = user?.role === "demandeur";
+
+  // Données RÉELLES du tableau de bord (journal, sorties, demandes, référentiel).
+  // Appelé sans condition pour respecter la règle des hooks ; désactivé pour le
+  // profil Demandeur, dont l'écran dédié ne lit pas le journal.
+  const dash = useDashboardLive(!isDemandeur);
+
   if (isDemandeur) {
     return <DemandeurDashboard user={user} live={live} />;
   }
+
+  const { entrees, sorties, demandes, nbFournisseurs } = dash;
 
   // Matériels en stock recalculés sur les mêmes données réelles que Equipment.tsx
   const materielsEnStock = materiels
@@ -447,34 +388,59 @@ export function Dashboard({ user }: { user?: User }) {
     0
   );
 
-  const mesDemandes =
-    isDemandeur && user?.department
-      ? mockRequests.filter((request) => request.department === user.department)
-      : mockRequests;
-  const mesSorties = isDemandeur
-    ? sortieRecords.filter(
-        (sortie) =>
-          sortie.dansMonPerimetre || sortie.demandeur === user?.name
-      )
-    : sortieRecords;
-  const entreesDisponibles = entreeRecords.filter(
-    (entry) => entry.statut === "Validée" || entry.statut === "Vérifiée"
+  // Indicateurs dérivés des données Strapi -----------------------------------
+  const mois = moisCourant();
+  const entreesMois = entrees.filter((e) => entreeDuMois(e, mois)).length;
+  const entreesValidees = entrees.filter(
+    (e) => getStatutEntreeAffiche(e) === "Validée"
+  ).length;
+  const entreesRejetees = entrees.filter(
+    (e) => getStatutEntreeAffiche(e) === "Rejetée"
+  ).length;
+  const scoreConformite =
+    entrees.length > 0
+      ? Math.round((entreesValidees / entrees.length) * 100)
+      : null;
+
+  // Alertes de stock : ruptures, matériels en maintenance et entrées rejetées.
+  const ruptures = materiels.filter((m) => (m.quantiteStock ?? 0) <= 0).length;
+  const enMaintenance = materiels.filter((m) => m.statut === "maintenance").length;
+  const alertes = ruptures + enMaintenance + entreesRejetees;
+
+  // Nomenclatures = codes réellement utilisés par les fiches matériel
+  // (repli sur les catégories quand aucune nomenclature n'est renseignée).
+  const codesNomenclature = new Set(
+    materiels.map((m) => m.nomenclature).filter((c): c is string => !!c)
   );
-  const recentActivity = getRecentActivity(mockRequests);
+  const nomenclatures =
+    codesNomenclature.size > 0
+      ? codesNomenclature.size
+      : new Set(materiels.map((m) => m.categorie).filter((c): c is string => !!c))
+          .size;
+
+  const recentActivity = construireActiviteRecente(entrees, sorties, demandes);
+
+  const nombre = (valeur: number) => valeur.toLocaleString("fr-FR");
+  const chargement = dash.isLoading;
+
+  // Dernières entrées du journal : les plus récentes lues sur le serveur.
+  const dernieresEntrees = [...entrees]
+    .sort((a, b) => (a.dateEntree < b.dateEntree ? 1 : -1))
+    .slice(0, 5);
 
   // Indicateurs de pilotage : chaque carte porte son propre accent coloré,
   // appliqué par variable CSS (--cm-kpi-accent) — jamais un aplat saturé.
   const indicateurs = [
     {
       label: "Entrées Journal",
-      value: "1,247",
+      value: chargement ? "…" : nombre(entrees.length),
       icon: BookOpen,
       kpiAccent: "oklch(0.62 0.19 258)",
-      foot: "+12% ce mois | Conformité 98%",
+      foot: `${nombre(entreesMois)} ce mois · ${nombre(entreesValidees)} validées`,
     },
     {
       label: "Valeur Inventaire",
-      value: `${valeurInventaire.toLocaleString()} Ar`,
+      value: `${valeurInventaire.toLocaleString("fr-FR")} Ar`,
       icon: Euro,
       kpiAccent: "oklch(0.66 0.15 210)",
       foot: "Valorisation complète",
@@ -488,7 +454,7 @@ export function Dashboard({ user }: { user?: User }) {
     },
     {
       label: "Score Conformité",
-      value: "96%",
+      value: chargement ? "…" : scoreConformite === null ? "—" : `${scoreConformite}%`,
       icon: Shield,
       kpiAccent: "oklch(0.7 0.19 45)",
       foot: "Audit & Traçabilité",
@@ -499,116 +465,29 @@ export function Dashboard({ user }: { user?: User }) {
   const indicateursSecondaires = [
     {
       label: "Entrées Mois",
-      value: "124",
+      value: chargement ? "…" : nombre(entreesMois),
       icon: TrendingUp,
       kpiAccent: "oklch(0.68 0.17 150)",
     },
     {
       label: "Fournisseurs",
-      value: "47",
+      value: chargement || nbFournisseurs === null ? "…" : nombre(nbFournisseurs),
       icon: Building,
       kpiAccent: "oklch(0.62 0.19 258)",
     },
     {
       label: "Nomenclatures",
-      value: "89",
+      value: nombre(nomenclatures),
       icon: Hash,
       kpiAccent: "oklch(0.6 0.22 300)",
     },
     {
       label: "Alertes",
-      value: "3",
+      value: nombre(alertes),
       icon: AlertTriangle,
       kpiAccent: "oklch(0.7 0.19 45)",
     },
   ];
-
-  const demandeurCards = [
-    {
-      label: "Mes demandes",
-      value: mesDemandes.length,
-      icon: Clipboard,
-      kpiAccent: "oklch(0.62 0.19 258)",
-      iconClass:
-        "bg-blue-100 text-blue-600 rounded-lg dark:bg-blue-900/30 dark:text-blue-400",
-      foot: "Demandes de mon périmètre",
-    },
-    {
-      label: "Demandes en attente",
-      value: mesDemandes.filter((r) => r.status === "En attente").length,
-      icon: Hourglass,
-      kpiAccent: "oklch(0.7 0.19 45)",
-      iconClass:
-        "bg-orange-100 text-orange-600 rounded-lg dark:bg-orange-900/30 dark:text-orange-400",
-      foot: "En attente de validation",
-    },
-    {
-      label: "Demandes validées",
-      value: mesDemandes.filter((r) => r.status === "Approuvé").length,
-      icon: Check,
-      kpiAccent: "oklch(0.68 0.17 150)",
-      iconClass:
-        "bg-green-100 text-green-600 rounded-lg dark:bg-green-900/30 dark:text-green-400",
-      foot: "Validées par le responsable",
-    },
-    {
-      label: "Mes dernières sorties",
-      value: mesSorties.length,
-      icon: ArrowUpFromLine,
-      kpiAccent: "oklch(0.6 0.22 300)",
-      iconClass:
-        "bg-purple-100 text-purple-600 rounded-lg dark:bg-purple-900/30 dark:text-purple-400",
-      foot: "Sorties de mon service / direction",
-    },
-    {
-      label: "Dernières entrées disponibles",
-      value: entreesDisponibles.length,
-      icon: ArrowDownToLine,
-      kpiAccent: "oklch(0.66 0.15 210)",
-      iconClass:
-        "bg-cyan-100 text-cyan-600 rounded-lg dark:bg-cyan-900/30 dark:text-cyan-400",
-      foot: "Entrées vérifiées / validées",
-    },
-    {
-      label: "Alertes importantes",
-      value: 3,
-      icon: AlertTriangle,
-      kpiAccent: "oklch(0.62 0.21 25)",
-      iconClass:
-        "bg-red-100 text-red-600 rounded-lg dark:bg-red-900/30 dark:text-red-400",
-      foot: "À traiter en priorité",
-    },
-  ];
-
-  const getStatutColor = (statut: string) => {
-    switch (statut) {
-      case "en_stock":
-        return "text-green-600 dark:text-green-400";
-      case "distribue":
-        return "text-blue-600 dark:text-blue-400";
-      case "maintenance":
-        return "text-orange-600 dark:text-orange-400";
-      case "reforme":
-        return "text-red-600 dark:text-red-400";
-      default:
-        return "text-gray-600 dark:text-gray-400";
-    }
-  };
-
-  const getStatutIcon = (statut: string) => {
-    switch (statut) {
-      case "en_stock":
-        return <Package className="h-3 w-3 text-green-600" />;
-      case "distribue":
-        return <TrendingUp className="h-3 w-3 text-blue-600" />;
-      case "maintenance":
-        return <AlertTriangle className="h-3 w-3 text-orange-600" />;
-      case "reforme":
-        return <X className="h-3 w-3 text-red-600" />;
-      default:
-        return <Clock className="h-3 w-3 text-gray-600" />;
-    }
-  };
 
   return (
     <div className="p-6 space-y-6">
@@ -633,21 +512,27 @@ export function Dashboard({ user }: { user?: User }) {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => void refresh()}
-            disabled={isRefreshing}
+            onClick={() => {
+              void refresh();
+              void dash.refresh();
+            }}
+            disabled={isRefreshing || dash.isRefreshing}
             className="gap-1.5"
           >
             <RefreshCw
-              className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin" : ""}`}
+              className={`h-3.5 w-3.5 ${
+                isRefreshing || dash.isRefreshing ? "animate-spin" : ""
+              }`}
             />
             Rafraîchir
           </Button>
         </div>
       </div>
 
-      {(messageErreur || isInitialError) && (
+      {(messageErreur || isInitialError || dash.messageErreur) && (
         <Message variant="warning">
           {messageErreur ||
+            dash.messageErreur ||
             "Stock momentanément indisponible (serveur injoignable) — indicateurs de stock incomplets."}
         </Message>
       )}
@@ -707,45 +592,6 @@ export function Dashboard({ user }: { user?: User }) {
         })}
       </div>
 
-      {/* Espace Demandeur */}
-      {isDemandeur && (
-        <div>
-          <div className="mb-3">
-            <h3 className="text-lg text-card-foreground">Mon espace Demandeur</h3>
-            <p className="text-sm text-muted-foreground mt-1">
-              Le suivi de mes demandes, sorties et alertes
-            </p>
-          </div>
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {demandeurCards.map((card) => {
-              const Icon = card.icon;
-              return (
-                <div
-                  key={card.label}
-                  className="cm-kpi"
-                  style={
-                    { ["--cm-kpi-accent" as string]: card.kpiAccent } as CSSProperties
-                  }
-                >
-                  <div className="flex items-start gap-3">
-                    <span className="cm-kpi-icon">
-                      <Icon className="h-4 w-4" aria-hidden />
-                    </span>
-                    <div className="cm-kpi-body">
-                      <span className="cm-metric-label truncate">{card.label}</span>
-                      <span className="cm-kpi-value">{card.value}</span>
-                      <span className="text-xs text-muted-foreground truncate">
-                        {card.foot}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
       {/* Activité récente */}
       <div className="cm-panel cm-panel-solid rounded-lg">
         <div className="p-6 border-b border-border">
@@ -756,6 +602,13 @@ export function Dashboard({ user }: { user?: User }) {
           </p>
         </div>
         <div className="p-6 space-y-4">
+          {recentActivity.length === 0 && (
+            <div className="text-center py-8 text-sm text-muted-foreground">
+              {dash.isLoading
+                ? "Chargement de l'activité…"
+                : "Aucune activité enregistrée pour le moment."}
+            </div>
+          )}
           {recentActivity.map((item, index) => {
             const Icon = getActivityIcon(item.type);
             return (
@@ -841,54 +694,75 @@ export function Dashboard({ user }: { user?: User }) {
                 </tr>
               </thead>
               <tbody>
-                {mockJournalMovements.map((movement) => (
-                  <tr
-                    key={movement.id}
-                    className="border-b border-border last:border-b-0 hover:bg-muted/30 transition-colors"
-                  >
-                    <td className="py-3 px-4 text-sm text-card-foreground font-mono">
-                      {movement.numeroOrdre}
-                    </td>
-                    <td className="py-3 px-4 text-sm text-card-foreground max-w-[200px] truncate">
-                      {movement.designation}
-                    </td>
-                    <td className="py-3 px-4 text-sm text-card-foreground font-mono">
-                      {movement.pieceJustificative}
-                    </td>
-                    <td className="py-3 px-4 text-sm text-card-foreground max-w-[150px] truncate">
-                      {movement.origine}
-                    </td>
-                    <td className="py-3 px-4 text-sm text-card-foreground">
-                      {movement.espece}
-                    </td>
-                    <td className="py-3 px-4 text-sm text-card-foreground font-semibold">
-                      {movement.valeurTotale.toLocaleString()}Ar
-                    </td>
-                    <td className="py-3 px-4">
-                      <div className="flex items-center gap-1.5">
-                        {getStatutIcon(movement.statut)}
-                        <span
-                          className={`text-xs capitalize ${getStatutColor(
-                            movement.statut
-                          )}`}
-                        >
-                          {movement.statut.replace("_", " ")}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 text-sm text-card-foreground">
-                      {new Date(movement.dateEntree).toLocaleDateString(
-                        "fr-FR"
-                      )}
-                    </td>
-                    <td className="py-3 px-4">
-                      <button className="inline-flex items-center gap-1 px-2 py-1 text-xs text-primary hover:bg-primary/10 rounded transition-colors">
-                        <BarChart3 className="h-3 w-3" />
-                        Détails
-                      </button>
+                {dernieresEntrees.length === 0 && (
+                  <tr>
+                    <td
+                      colSpan={9}
+                      className="py-8 text-center text-sm text-muted-foreground"
+                    >
+                      {dash.isLoading
+                        ? "Chargement des entrées…"
+                        : "Aucune entrée enregistrée en base."}
                     </td>
                   </tr>
-                ))}
+                )}
+                {dernieresEntrees.map((entree) => {
+                  const statut = getStatutEntreeAffiche(entree);
+                  const piece =
+                    entree.numeroFacture ||
+                    entree.documents?.[0]?.nom ||
+                    entree.admin?.pieceJustificative ||
+                    "—";
+                  const espece =
+                    entree.categorie && entree.categorie !== "—"
+                      ? entree.categorie
+                      : entree.lignes?.[0]?.espece || "—";
+                  return (
+                    <tr
+                      key={entree.id}
+                      className="border-b border-border last:border-b-0 hover:bg-muted/30 transition-colors"
+                    >
+                      <td className="py-3 px-4 text-sm text-card-foreground font-mono">
+                        {entree.reference || "—"}
+                      </td>
+                      <td className="py-3 px-4 text-sm text-card-foreground max-w-[200px] truncate">
+                        {entree.materiel || "—"}
+                      </td>
+                      <td className="py-3 px-4 text-sm text-card-foreground font-mono">
+                        {piece}
+                      </td>
+                      <td className="py-3 px-4 text-sm text-card-foreground max-w-[150px] truncate">
+                        {entree.fournisseur || "—"}
+                      </td>
+                      <td className="py-3 px-4 text-sm text-card-foreground">
+                        {espece}
+                      </td>
+                      <td className="py-3 px-4 text-sm text-card-foreground font-semibold">
+                        {(entree.total ?? 0).toLocaleString("fr-FR")} Ar
+                      </td>
+                      <td className="py-3 px-4">
+                        <span
+                          className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs ${statutEntreeBadge(
+                            statut
+                          )}`}
+                        >
+                          {statut}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-sm text-card-foreground">
+                        {entree.dateEntree
+                          ? new Date(entree.dateEntree).toLocaleDateString("fr-FR")
+                          : "—"}
+                      </td>
+                      <td className="py-3 px-4">
+                        <button className="inline-flex items-center gap-1 px-2 py-1 text-xs text-primary hover:bg-primary/10 rounded transition-colors">
+                          <BarChart3 className="h-3 w-3" />
+                          Détails
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

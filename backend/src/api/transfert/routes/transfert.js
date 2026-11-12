@@ -11,8 +11,9 @@
  *
  * Lecture publique (comme direction / service / entree) : find / findOne.
  * Les endpoints d'écriture exigent une session + la permission correspondante
- * (accordée dans src/index.js) ; le contrôle métier (workflow 4 signatures,
- * rôle du signataire) est appliqué dans le contrôleur.
+ * (accordée dans src/index.js) ; le contrôle métier (workflow 3 signatures,
+ * ou 4 pour les enregistrements historiques, et rôle du signataire) est
+ * appliqué dans le contrôleur.
  */
 
 const UID = 'api::transfert.transfert';

@@ -14,6 +14,7 @@
 //      disparaît quand l'ordre est signé »).
 import {
   countSortiesPourPreparation,
+  countSortiesASignerDepositaire,
   countSortiesAAutoriser,
   fetchAllSortiesOrThrow,
   fetchOrdresPourAlertes,
@@ -34,6 +35,8 @@ export interface SortiesActionsStoreState {
   sorties: SortieRecord[] | null;
   /** Total serveur filtré (en_preparation + signature 1 absente), badge. */
   totalEnPreparation: number | null;
+  /** Total serveur en attente de la signature du dépositaire, badge Distribution. */
+  totalASignerDepositaire: number | null;
   /** Total serveur filtré (signatures 1 et 2 posées, 3 absente) — badge
    *  « Distribution » du chef logistique. Null hors consommateur logistique. */
   totalAAutoriser: number | null;
@@ -51,6 +54,7 @@ export class SortiesActionsStore {
   private state: SortiesActionsStoreState = {
     sorties: null,
     totalEnPreparation: null,
+    totalASignerDepositaire: null,
     totalAAutoriser: null,
     alertes: [],
     alertesAutorisation: [],
@@ -64,6 +68,8 @@ export class SortiesActionsStore {
   private lecteursDetail = 0;
   /** Consommateurs du compteur/alerte logistique (badge menu, cloche, espace). */
   private lecteursAutorisation = 0;
+  /** Consommateurs du compteur dépositaire (badge menu). */
+  private lecteursDepositaire = 0;
   private enPause = false;
   private releveEnCours = false;
   private alertes: EtatAlertesSorties = etatAlertesInitial();
@@ -95,21 +101,26 @@ export class SortiesActionsStore {
    * Rejoint le sondage partagé. `detail: true` (onglet Distribution) exige en
    * plus le chargement du détail des ordres. Retourne la fonction de libération.
    */
-  acquire(options: { detail?: boolean; autorisation?: boolean } = {}): () => void {
+  acquire(options: { detail?: boolean; autorisation?: boolean; depositaire?: boolean } = {}): () => void {
     const detailManquant = options.detail && this.state.sorties === null;
     const autorisationManquante =
       options.autorisation && this.state.totalAAutoriser === null;
+    const depositaireManquant =
+      options.depositaire && this.state.totalASignerDepositaire === null;
     this.lecteurs += 1;
     if (options.detail) this.lecteursDetail += 1;
     // AVANT démarrer : le premier relevé inclut déjà les requêtes logistique.
     if (options.autorisation) this.lecteursAutorisation += 1;
+    if (options.depositaire) this.lecteursDepositaire += 1;
     this.demarrer();
     // L'onglet Distribution vient de s'ouvrir : le détail lui est nécessaire
     // tout de suite, sans attendre le prochain tic. Le garde `releveEnCours`
     // empêche tout doublon si plusieurs composants montent ensemble.
     if (detailManquant && this.pollInterval) void this.relever();
     // Badge hors onglet : le total à autoriser est lu immédiatement aussi.
-    else if (autorisationManquante && this.pollInterval) void this.relever();
+    else if ((autorisationManquante || depositaireManquant) && this.pollInterval) {
+      void this.relever();
+    }
     let libere = false;
     return () => {
       if (libere) return;
@@ -121,6 +132,12 @@ export class SortiesActionsStore {
         if (this.lecteursAutorisation === 0 && this.state.totalAAutoriser !== null) {
           // Plus aucun lecteur logistique : le total n'a plus de sens.
           this.setState({ totalAAutoriser: null });
+        }
+      }
+      if (options.depositaire) {
+        this.lecteursDepositaire = Math.max(0, this.lecteursDepositaire - 1);
+        if (this.lecteursDepositaire === 0 && this.state.totalASignerDepositaire !== null) {
+          this.setState({ totalASignerDepositaire: null });
         }
       }
       if (this.lecteurs === 0) this.arreter();
@@ -154,7 +171,8 @@ export class SortiesActionsStore {
     let echec = false;
     try {
       const demandeAutorisation = this.lecteursAutorisation > 0;
-      const [total, ordres, totalA, ordresA] = await Promise.all([
+      const demandeDepositaire = this.lecteursDepositaire > 0;
+      const [total, ordres, totalA, ordresA, totalDepositaire] = await Promise.all([
         countSortiesPourPreparation(),
         fetchOrdresPourAlertes(),
         // Requêtes logistique : UNIQUEMENT si un consommateur est monté
@@ -165,6 +183,9 @@ export class SortiesActionsStore {
           : Promise.resolve(undefined),
         demandeAutorisation
           ? fetchOrdresAAutoriser()
+          : Promise.resolve(undefined),
+        demandeDepositaire
+          ? countSortiesASignerDepositaire()
           : Promise.resolve(undefined),
       ]);
       if (total === null || ordres === null) echec = true;
@@ -182,6 +203,7 @@ export class SortiesActionsStore {
             (sortie) => ordresAAutoriser([sortie]).length === 1
           );
         }
+        if (demandeDepositaire && totalDepositaire === null) echec = true;
       }
 
       let sorties = this.state.sorties;
@@ -196,6 +218,7 @@ export class SortiesActionsStore {
       this.setState({
         sorties,
         totalEnPreparation: total,
+        totalASignerDepositaire: demandeDepositaire ? (totalDepositaire ?? null) : null,
         totalAAutoriser: demandeAutorisation ? (totalA ?? null) : null,
         alertes: alertesVisibles(this.alertes),
         alertesAutorisation: alertesVisibles(this.alertesAutorisation),

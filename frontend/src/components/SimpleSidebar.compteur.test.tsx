@@ -15,6 +15,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   return {
     ...actual,
     countSortiesPourPreparation: vi.fn(async () => 12),
+    countSortiesASignerDepositaire: vi.fn(async () => 5),
     fetchOrdresPourAlertes: vi.fn(async () => []),
     fetchAllSortiesOrThrow: vi.fn(async () => []),
   };
@@ -22,6 +23,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
 
 const api = await import("@/lib/api");
 const compteur = api.countSortiesPourPreparation as unknown as ReturnType<typeof vi.fn>;
+const compteurDepositaire = api.countSortiesASignerDepositaire as unknown as ReturnType<typeof vi.fn>;
 const detail = api.fetchAllSortiesOrThrow as unknown as ReturnType<typeof vi.fn>;
 
 const magasinier = {
@@ -30,6 +32,15 @@ const magasinier = {
   email: "fara@mtefop.gov.mg",
   role: "magasinier",
   department: "Magasin central",
+  permissions: [],
+} as unknown as import("../App").User;
+
+const depositaire = {
+  id: "u-dep",
+  name: "Rakotomalala Hery",
+  email: "hery@example.mg",
+  role: "depositaire",
+  department: "Comptabilité Matière",
   permissions: [],
 } as unknown as import("../App").User;
 
@@ -42,6 +53,7 @@ async function aplatir(ms = 0) {
 beforeEach(() => {
   vi.useFakeTimers();
   compteur.mockClear();
+  compteurDepositaire.mockClear();
   detail.mockClear();
 });
 
@@ -91,5 +103,23 @@ describe("SimpleSidebar — compteur du menu magasinier", () => {
     );
     await aplatir();
     expect(compteur).not.toHaveBeenCalled();
+  });
+
+  it("affiche le nombre de demandes à traiter à côté de Demandes pour le dépositaire", async () => {
+    render(
+      <SimpleSidebar
+        activeSection="dashboard"
+        onSectionChange={() => {}}
+        user={depositaire}
+        demandesEnAttenteCount={3}
+      />
+    );
+    await aplatir();
+
+    expect(screen.getByText("Demandes")).toBeTruthy();
+    expect(screen.getByText("3")).toBeTruthy();
+    expect(screen.getByText("Distribution")).toBeTruthy();
+    expect(screen.getByText("5")).toBeTruthy();
+    expect(compteurDepositaire).toHaveBeenCalled();
   });
 });

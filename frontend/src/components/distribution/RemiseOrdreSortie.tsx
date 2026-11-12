@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Printer, Send } from "lucide-react";
+import { FileSpreadsheet, Printer, Send } from "lucide-react";
 import { toast } from "sonner";
 import {
   rechargerSortie as rechargerSortieParDefaut,
@@ -15,7 +15,11 @@ import {
   estResultatIncertain,
   messageServeur,
 } from "@/lib/remiseSortie";
-import { genererPdfBonSortie, modeleBonSortie } from "@/lib/bonSortieDocument";
+import {
+  genererExcelBonSortie,
+  genererPdfBonSortie,
+  modeleBonSortie,
+} from "@/lib/bonSortieDocument";
 import "./RemiseOrdreSortie.css";
 
 /**
@@ -93,6 +97,20 @@ export function RemiseOrdreSortie({
     },
     [sortieCourante]
   );
+
+  // ── Export Excel du bon (même modèle que le PDF) ────────────────────────
+  const [exportExcel, setExportExcel] = useState(false);
+  const exporterExcelBon = useCallback(async () => {
+    setExportExcel(true);
+    try {
+      await genererExcelBonSortie(modeleBonSortie(sortieCourante));
+      toast.success("Classeur Excel du bon de sortie exporté");
+    } catch {
+      setErreur("Impossible de générer le classeur Excel du bon de sortie.");
+    } finally {
+      setExportExcel(false);
+    }
+  }, [sortieCourante]);
 
   // ── Rechargement de l'ordre (état réel) ─────────────────────────────────
   const recharger = useCallback(async (): Promise<SortieRecord | null> => {
@@ -256,6 +274,15 @@ export function RemiseOrdreSortie({
             <Printer size={16} aria-hidden="true" />
             Imprimer le bon de sortie signé
           </button>
+          <button
+            type="button"
+            className="rms-bouton rms-bouton--fantome"
+            onClick={() => void exporterExcelBon()}
+            disabled={exportExcel}
+          >
+            <FileSpreadsheet size={16} aria-hidden="true" />
+            Excel
+          </button>
         </div>
       </section>
     );
@@ -299,6 +326,15 @@ export function RemiseOrdreSortie({
         >
           <Printer size={16} aria-hidden="true" />
           Imprimer le bon de sortie
+        </button>
+        <button
+          type="button"
+          className="rms-bouton rms-bouton--fantome"
+          onClick={() => void exporterExcelBon()}
+          disabled={envoi || exportExcel}
+        >
+          <FileSpreadsheet size={16} aria-hidden="true" />
+          Excel
         </button>
       </div>
 
@@ -541,6 +577,7 @@ export function CarteOrdreRemise({
 /** Bouton « Imprimer le bon de sortie signé » d'une remise déjà effectuée. */
 function BoutonImprimerBon({ sortie }: { sortie: SortieRecord }) {
   const [erreur, setErreur] = useState<string | null>(null);
+  const [exportExcel, setExportExcel] = useState(false);
   return (
     <>
       <button
@@ -556,6 +593,25 @@ function BoutonImprimerBon({ sortie }: { sortie: SortieRecord }) {
       >
         <Printer size={16} aria-hidden="true" />
         Imprimer le bon de sortie signé
+      </button>
+      <button
+        type="button"
+        className="rms-bouton rms-bouton--fantome"
+        onClick={async () => {
+          setExportExcel(true);
+          try {
+            await genererExcelBonSortie(modeleBonSortie(sortie));
+            toast.success("Classeur Excel du bon de sortie exporté");
+          } catch {
+            setErreur("Impossible de générer le classeur Excel du bon de sortie.");
+          } finally {
+            setExportExcel(false);
+          }
+        }}
+        disabled={exportExcel}
+      >
+        <FileSpreadsheet size={16} aria-hidden="true" />
+        Excel
       </button>
       {erreur && <p className="rms-erreur">{erreur}</p>}
     </>

@@ -66,7 +66,7 @@ import { Message } from "./ui/message";
 // Aucun « Dépositaire général » : les responsables sont ceux du service.
 const ETAPES = [
   { numero: 1, label: "Destination — Direction et Service", icon: MapPin },
-  { numero: 2, label: "Informations administratives", icon: FileText },
+  { numero: 2, label: "Date et type d'opération", icon: FileText },
   { numero: 3, label: "Fournisseur et justificatifs", icon: Truck },
   { numero: 4, label: "Matériels et objets", icon: Package },
   { numero: 5, label: "Informations complémentaires", icon: Info },
@@ -137,16 +137,9 @@ export function NewEntryPage({ user, onClose, onCreated }: NewEntryPageProps) {
   // Étape 2 — informations administratives (modèle « ORDRE D'ENTRÉE »)
   const [dateEntree, setDateEntree] = useState(new Date().toISOString().slice(0, 10));
   const [typeOperation, setTypeOperation] = useState<EntreeAdmin["typeOperation"]>("");
-  const [numeroChapitre, setNumeroChapitre] = useState("");
-  const [libelleChapitre, setLibelleChapitre] = useState("");
-  const [subdivisionChapitre, setSubdivisionChapitre] = useState("");
-  const [numeroOrdreJournal, setNumeroOrdreJournal] = useState("");
-  const [soa, setSoa] = useState("");
 
   // Étape 3 — fournisseur et justificatifs
   const [fournisseurId, setFournisseurId] = useState("");
-  const [numeroFacture, setNumeroFacture] = useState("");
-  const [dateFacture, setDateFacture] = useState("");
   const [bonLivraison, setBonLivraison] = useState("");
   const [dateBonLivraison, setDateBonLivraison] = useState("");
   const [documents, setDocuments] = useState<DocumentJoint[]>([]);
@@ -156,7 +149,6 @@ export function NewEntryPage({ user, onClose, onCreated }: NewEntryPageProps) {
 
   // Étape 5 — informations complémentaires
   const [observations, setObservations] = useState("");
-  const [motifEntree, setMotifEntree] = useState("");
 
   // Données de référence
   const [fournisseurs, setFournisseurs] = useState<RefOption[]>([]);
@@ -370,7 +362,6 @@ export function NewEntryPage({ user, onClose, onCreated }: NewEntryPageProps) {
 
   const payloadCommun = (brouillon: boolean) => ({
     date_entree: dateEntree,
-    numero_facture: numeroFacture || undefined,
     fournisseur_id:
       fournisseurId && !estIdentifiantRepli(fournisseurId)
         ? fournisseurId
@@ -385,18 +376,10 @@ export function NewEntryPage({ user, onClose, onCreated }: NewEntryPageProps) {
     affectation_chef_service_1: chefService1 || undefined,
     affectation_chef_service_2: chefService2 || undefined,
     type_operation: typeOperation || undefined,
-    date_facture: dateFacture || undefined,
     bon_livraison: bonLivraison || undefined,
     date_bon_livraison: dateBonLivraison || undefined,
-    numero_chapitre: numeroChapitre || undefined,
-    libelle_chapitre: libelleChapitre || undefined,
-    subdivision_chapitre: subdivisionChapitre || undefined,
-    numero_ordre_journal: numeroOrdreJournal || undefined,
-    soa: soa || undefined,
-    motif_entree: motifEntree || undefined,
     observations: observations || undefined,
     notes: observations || undefined,
-    piece_justificative: documents[0]?.nom || numeroFacture || undefined,
     lignes: lignes
       .filter((l) => brouillon || l.designation.trim())
       .map((l, index) => ({
@@ -407,7 +390,7 @@ export function NewEntryPage({ user, onClose, onCreated }: NewEntryPageProps) {
         unite: l.unite || undefined,
         quantite: Number(l.quantite) || 0,
         valeur_unitaire: Number(l.prixUnitaire) || 0,
-        piece_justificative: l.pieceJustificative || numeroFacture || undefined,
+        piece_justificative: l.pieceJustificative || undefined,
         observations: l.observation || undefined,
       })),
   });
@@ -417,9 +400,6 @@ export function NewEntryPage({ user, onClose, onCreated }: NewEntryPageProps) {
     : "—";
   const dateEntreeFormatee = dateEntree
     ? new Date(`${dateEntree}T00:00:00`).toLocaleDateString("fr-FR")
-    : "—";
-  const dateFactureFormatee = dateFacture
-    ? new Date(`${dateFacture}T00:00:00`).toLocaleDateString("fr-FR")
     : "—";
 
   const telechargerCsvFinal = () => {
@@ -444,7 +424,7 @@ export function NewEntryPage({ user, onClose, onCreated }: NewEntryPageProps) {
         ligne.quantite,
         ligne.prixUnitaire,
         ligne.montant,
-        ligne.pieceJustificative || numeroFacture,
+        ligne.pieceJustificative,
       ]
         .map(csvCell)
         .join(";")
@@ -476,7 +456,7 @@ export function NewEntryPage({ user, onClose, onCreated }: NewEntryPageProps) {
         .join(", ") || "—",
     quantite: lignes.reduce((s, l) => s + (Number(l.quantite) || 0), 0),
     fournisseur: nomFournisseur,
-    numeroFacture: numeroFacture || "—",
+    numeroFacture: "—",
     direction: nomDirection,
     service: nomService,
     statut: "En attente",
@@ -491,18 +471,10 @@ export function NewEntryPage({ user, onClose, onCreated }: NewEntryPageProps) {
     total,
     admin: {
       ...ENTREE_ADMIN_VIDE,
-      numeroChapitre,
-      libelleChapitre,
-      subdivisionChapitre,
-      numeroOrdreJournal,
-      soa,
       typeOperation,
-      dateFacture,
       bonLivraison,
       dateBonLivraison,
-      motifEntree,
       observations,
-      pieceJustificative: documents[0]?.nom || numeroFacture || "",
       declarationNom: depotParService,
       declarationFonction: "Dépositaire du service",
       declarationDate: dateEntree,
@@ -721,10 +693,7 @@ export function NewEntryPage({ user, onClose, onCreated }: NewEntryPageProps) {
             <p><strong>Direction :</strong> {nomDirection}</p>
             <p><strong>Service :</strong> {nomService}</p>
             <p><strong>Fournisseur :</strong> {nomFournisseur}</p>
-            <p><strong>Facture :</strong> {numeroFacture} du {dateFactureFormatee}</p>
             <p><strong>Bon de livraison :</strong> {bonLivraison || "—"}{dateBonLivraison ? ` du ${new Date(`${dateBonLivraison}T00:00:00`).toLocaleDateString("fr-FR")}` : ""}</p>
-            <p><strong>Chapitre :</strong> {numeroChapitre || "—"} — {libelleChapitre || "—"} (subdivision {subdivisionChapitre || "—"})</p>
-            <p><strong>Journal / SOA :</strong> {numeroOrdreJournal || "—"} / {soa || "—"}</p>
             <p><strong>Dépositaire :</strong> {depotParService || "—"}</p>
             <p><strong>Demandeur :</strong> {user?.name || "—"}</p>
           </div>
@@ -755,7 +724,7 @@ export function NewEntryPage({ user, onClose, onCreated }: NewEntryPageProps) {
                     <td className="border border-slate-900 px-2 py-2 text-right">{ligne.quantite}</td>
                     <td className="border border-slate-900 px-2 py-2 text-right">{formatMontant(ligne.prixUnitaire)}</td>
                     <td className="border border-slate-900 px-2 py-2 text-right">{formatMontant(ligne.montant)}</td>
-                    <td className="border border-slate-900 px-2 py-2">{ligne.pieceJustificative || numeroFacture}</td>
+                    <td className="border border-slate-900 px-2 py-2">{ligne.pieceJustificative}</td>
                   </tr>
                 ))}
                 <tr className="font-bold">
@@ -1039,46 +1008,10 @@ export function NewEntryPage({ user, onClose, onCreated }: NewEntryPageProps) {
                     </div>
                   )}
 
-                  {/* ---------------- ÉTAPE 2 — INFORMATIONS ADMINISTRATIVES ---------------- */}
+                  {/* ---------------- ÉTAPE 2 — DATE ET TYPE D'OPÉRATION ---------------- */}
                   {etapeDef.numero === 2 && (
                     <div className="space-y-4">
                       <div className="grid gap-4 sm:grid-cols-2">
-                        <div>
-                          <label className={labelClass}>Numéro du chapitre</label>
-                          <input
-                            className={inputClass}
-                            placeholder="Ex. 312"
-                            value={numeroChapitre}
-                            onChange={(e) => setNumeroChapitre(e.target.value)}
-                          />
-                        </div>
-                        <div>
-                          <label className={labelClass}>Libellé du chapitre</label>
-                          <input
-                            className={inputClass}
-                            placeholder="Ex. Équipements informatiques"
-                            value={libelleChapitre}
-                            onChange={(e) => setLibelleChapitre(e.target.value)}
-                          />
-                        </div>
-                        <div>
-                          <label className={labelClass}>Subdivision du chapitre</label>
-                          <input
-                            className={inputClass}
-                            placeholder="Ex. Matériel de bureau"
-                            value={subdivisionChapitre}
-                            onChange={(e) => setSubdivisionChapitre(e.target.value)}
-                          />
-                        </div>
-                        <div>
-                          <label className={labelClass}>N° d'ordre du journal</label>
-                          <input
-                            className={inputClass}
-                            placeholder="Ex. 001"
-                            value={numeroOrdreJournal}
-                            onChange={(e) => setNumeroOrdreJournal(e.target.value)}
-                          />
-                        </div>
                         <div>
                           <label className={labelClass}>
                             Date <span className="text-red-500">*</span>
@@ -1088,15 +1021,6 @@ export function NewEntryPage({ user, onClose, onCreated }: NewEntryPageProps) {
                             className={inputClass}
                             value={dateEntree}
                             onChange={(e) => setDateEntree(e.target.value)}
-                          />
-                        </div>
-                        <div>
-                          <label className={labelClass}>SOA</label>
-                          <input
-                            className={inputClass}
-                            placeholder="Ex. SOA-2026-001"
-                            value={soa}
-                            onChange={(e) => setSoa(e.target.value)}
                           />
                         </div>
                       </div>
@@ -1156,24 +1080,6 @@ export function NewEntryPage({ user, onClose, onCreated }: NewEntryPageProps) {
                               </option>
                             ))}
                           </select>
-                        </div>
-                        <div>
-                          <label className={labelClass}>Numéro de facture</label>
-                          <input
-                            className={inputClass}
-                            placeholder="FAC-2026-034"
-                            value={numeroFacture}
-                            onChange={(e) => setNumeroFacture(e.target.value)}
-                          />
-                        </div>
-                        <div>
-                          <label className={labelClass}>Date de la facture</label>
-                          <input
-                            type="date"
-                            className={inputClass}
-                            value={dateFacture}
-                            onChange={(e) => setDateFacture(e.target.value)}
-                          />
                         </div>
                         <div>
                           <label className={labelClass}>Numéro du bon de livraison</label>
@@ -1394,7 +1300,7 @@ export function NewEntryPage({ user, onClose, onCreated }: NewEntryPageProps) {
                                     onChange={(e) =>
                                       majLigne(index, { pieceJustificative: e.target.value })
                                     }
-                                    placeholder={numeroFacture || "FAC-2026-034"}
+                                    placeholder="FAC-2026-034"
                                   />
                                 </td>
                                 <td className="py-2 px-2">
@@ -1455,16 +1361,6 @@ export function NewEntryPage({ user, onClose, onCreated }: NewEntryPageProps) {
                           placeholder="État du matériel, réserves éventuelles, précisions complémentaires…"
                         />
                       </div>
-                      <div>
-                        <label className={labelClass}>Motif de l'entrée</label>
-                        <textarea
-                          className={`${inputClass} min-h-[70px]`}
-                          rows={2}
-                          value={motifEntree}
-                          onChange={(e) => setMotifEntree(e.target.value)}
-                          placeholder="Ex. Acquisition sur facture, don d'entreprise, retour de mise en service, transfert…"
-                        />
-                      </div>
                     </div>
                   )}
 
@@ -1483,7 +1379,6 @@ export function NewEntryPage({ user, onClose, onCreated }: NewEntryPageProps) {
                             [SIGNATURE_ROLE_LABELS.chefService1, chefService1],
                             [SIGNATURE_ROLE_LABELS.chefService2, chefService2],
                             ["FOURNISSEUR", nomFournisseur],
-                            ["FACTURE", numeroFacture || "—"],
                             ["DATE D'ENTRÉE", dateEntreeFormatee],
                           ].map(([label, valeur]) => (
                             <div

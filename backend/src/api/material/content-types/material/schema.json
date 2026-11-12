@@ -39,6 +39,19 @@
     "observations": {
       "type": "text"
     },
+    "direction": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::direction.direction"
+    },
+    "service": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::service.service"
+    },
+    "localisation": {
+      "type": "string"
+    },
     "lignes_entree": {
       "type": "relation",
       "relation": "oneToMany",

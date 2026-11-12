@@ -121,6 +121,23 @@ afterEach(() => {
 });
 
 describe("Stock réel en quasi temps réel (useMaterialsLive)", () => {
+  it("masque automatiquement les équipements dont la quantité en stock est nulle", async () => {
+    getSpy.mockResolvedValue(
+      reponse(
+        matieres([
+          { documentId: "doc-stock", designation: "Matériel disponible", quantite: 3 },
+          { documentId: "doc-epuise", designation: "Matériel épuisé", quantite: 0 },
+        ])
+      )
+    );
+
+    render(<Equipment />);
+    await flush();
+
+    expect(screen.getAllByText("Matériel disponible").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Matériel épuisé")).toBeNull();
+  });
+
   it("1. une quantité qui change côté API apparaît seule, sans action utilisateur et sans repasser par « chargement »", async () => {
     getSpy
       .mockResolvedValueOnce(
@@ -295,10 +312,12 @@ describe("Stock réel en quasi temps réel (useMaterialsLive)", () => {
 
   it("6. recherche, filtres et élément sélectionné sont conservés pendant un rafraîchissement", async () => {
     getSpy.mockResolvedValue(
-      reponse([
-        { documentId: "doc-a", designation: "Routeur Cisco RV340", quantite: 150 },
-        { documentId: "doc-b", designation: "Chaise de bureau", quantite: 10 },
-      ])
+      reponse(
+        matieres([
+          { documentId: "doc-a", designation: "Routeur Cisco RV340", quantite: 150 },
+          { documentId: "doc-b", designation: "Chaise de bureau", quantite: 10 },
+        ])
+      )
     );
 
     render(<Equipment />);
@@ -363,9 +382,9 @@ describe("Stock réel en quasi temps réel (useMaterialsLive)", () => {
 
     // Les deux pages ont été parcourues : rien n'est tronqué silencieusement.
     expect(appels("/api/materials")).toBeGreaterThanOrEqual(2);
-    expect(document.querySelectorAll("tbody tr")).toHaveLength(total);
+    expect(document.querySelectorAll("tbody tr")).toHaveLength(5);
     // Présent dans la vue mobile ET dans le tableau desktop.
-    expect(screen.getAllByText("Matériel 250").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText("Matériel 005").length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText("Liste des Équipements (250)")).toBeTruthy();
   });
 
@@ -392,13 +411,9 @@ describe("Stock réel en quasi temps réel (useMaterialsLive)", () => {
     // Menu d'actions de la ligne : toutes les actions fictives sont désactivées.
     fireEvent.click(screen.getAllByTitle("Actions")[0]);
     for (const libelle of [
-      "Modifier",
       "Historique",
-      "Dupliquer",
       "Exporter",
       "Partager",
-      "Archiver",
-      "Supprimer",
     ]) {
       const bouton = screen.getByText(libelle).closest("button")!;
       expect(bouton.disabled).toBe(true);

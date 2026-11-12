@@ -120,6 +120,36 @@ describe("DecisionRequests — décision du Dépositaire sur les demandes en bas
     ]);
   });
 
+  it("met à jour le compteur parent après la décision sur une demande", async () => {
+    fetchDemandesDetailMock
+      .mockResolvedValueOnce({
+        ok: true,
+        demandes: [DEMANDE_EN_ATTENTE],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        demandes: [DEMANDE_VALIDEE],
+      });
+    const onDemandesEnAttenteChange = vi.fn();
+
+    render(
+      <DecisionRequests
+        user={UTILISATEUR}
+        onDemandesEnAttenteChange={onDemandesEnAttenteChange}
+      />,
+    );
+    await waitFor(() =>
+      expect(onDemandesEnAttenteChange).toHaveBeenLastCalledWith([
+        DEMANDE_EN_ATTENTE,
+      ]),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Approuver/i }));
+    await waitFor(() =>
+      expect(onDemandesEnAttenteChange).toHaveBeenLastCalledWith([]),
+    );
+  });
+
   it("refuse d'envoyer un rejet SANS motif", async () => {
     render(<DecisionRequests user={UTILISATEUR} />);
     await waitFor(() => expect(screen.getByText("DEM-2026-012")).toBeTruthy());

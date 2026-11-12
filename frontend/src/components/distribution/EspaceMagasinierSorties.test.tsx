@@ -210,6 +210,38 @@ describe("Espace magasinier — panneau de vérification et signature 1", () => 
 });
 
 describe("Espace magasinier — payload, rejet, arrivée d'un nouvel ordre", () => {
+  it("E3 ter : stock insuffisant → signature bloquée et motif affiché", async () => {
+    etat.serveur = [
+      ordre("penurie", {
+        quantite: 1,
+        lignes: [
+          {
+            documentId: "penurie-l1",
+            designation: "Table ronde",
+            quantite: 1,
+            materiel: {
+              documentId: "mat-penurie",
+              designation: "Table ronde",
+              quantiteStock: 0,
+            },
+          },
+        ],
+      }),
+    ];
+    await monter();
+    fireEvent.click(screen.getByText("Préparer et signer"));
+
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Stock insuffisant"
+    );
+    expect(screen.getByRole("alert").textContent).toContain("Table ronde");
+    expect(
+      (screen.getByRole("button", { name: "Signer (1/3)" }) as HTMLButtonElement)
+        .disabled
+    ).toBe(true);
+    expect(signerSortie).not.toHaveBeenCalled();
+  });
+
   it("E4 : le payload envoyé est inchangé (rôle + contrôles, sans la case)", async () => {
     await monter();
     fireEvent.click(screen.getAllByText("Préparer et signer")[0]);
@@ -232,6 +264,30 @@ describe("Espace magasinier — payload, rejet, arrivée d'un nouvel ordre", () 
     for (const controle of controles as any[]) {
       expect(Object.keys(controle).sort()).toEqual(["etat", "ligne", "observations"]);
     }
+  });
+
+  it("affiche le motif serveur d'un conflit de signature et actualise les ordres", async () => {
+    const message = "Stock insuffisant pour Tapis rouge : disponible 1, demandé 2";
+    signerSortie.mockRejectedValueOnce({
+      response: { status: 409, data: { error: { message } } },
+    });
+    await monter();
+    const fetchSorties = api.fetchAllSortiesOrThrow as unknown as ReturnType<typeof vi.fn>;
+    fetchSorties.mockClear();
+    fireEvent.click(screen.getAllByText("Préparer et signer")[0]);
+
+    fireEvent.change(screen.getAllByLabelText(/État à constater/)[0], {
+      target: { value: "bon" },
+    });
+    fireEvent.change(screen.getAllByLabelText(/État à constater/)[1], {
+      target: { value: "bon" },
+    });
+    fireEvent.click(screen.getAllByRole("checkbox")[0]);
+    fireEvent.click(screen.getAllByRole("checkbox")[1]);
+    fireEvent.click(screen.getByRole("button", { name: "Signer (1/3)" }));
+
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(fetchSorties).toHaveBeenCalled();
   });
 
   it("E5 : le rejet exige un motif, puis l'ordre quitte « À préparer »", async () => {

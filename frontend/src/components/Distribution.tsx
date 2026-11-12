@@ -38,13 +38,23 @@ import { useMaterialsLive } from "../lib/useMaterialsLive"
 import { fetchSessionRole } from "@/lib/api"
 import { mapStrapiUser } from "@/lib/session"
 import { toast } from "sonner"
-import { DistributionRequests } from "./DistributionRequests"
+import { DecisionRequests } from "./DecisionRequests"
 import { NouvelOrdreSortie } from "./distribution/NouvelOrdreSortie"
 import { ListeOrdresSortie } from "./distribution/ListeOrdresSortie"
 import { EspaceMagasinierSorties } from "./distribution/EspaceMagasinierSorties"
 import { EspaceLogistiqueSorties } from "./distribution/EspaceLogistiqueSorties"
-import { DepositaireOrdreSortie } from "./distribution/DepositaireOrdreSortie"
+import { sortiesActionsStore } from "@/lib/sortiesActionsStore";
+import { DepositaireOrdreSortie } from "./distribution/DepositaireOrdreSortie";
 import type { DemandeRecord } from "@/lib/demandes"
+
+/** Libellés affichés des statuts de stock (énumération `material.statut`). */
+const LIBELLES_STATUT_STOCK: Record<string, string> = {
+  en_stock: "En Stock",
+  distribue: "Distribué",
+  maintenance: "Maintenance",
+  reforme: "Réformé",
+  sortie: "Sorti",
+};
 
 interface DistributionProps {
   /**
@@ -85,6 +95,36 @@ export function Distribution({ initialDemande, onInitialDemandeConsumed, sortieC
     (material) => (material.quantiteStock ?? 0) > 0
   );
 
+  // Filtres de l'inventaire : ils s'appliquent aux matériels RÉELLEMENT lus
+  // en base (GET /api/materials), jamais à une liste locale.
+  const [recherche, setRecherche] = useState<string>("");
+  const [filtreStatut, setFiltreStatut] = useState<string>("all");
+  const [filtreCategorie, setFiltreCategorie] = useState<string>("all");
+
+  // Catégories proposées = celles des fiches de stock du serveur : aucune
+  // liste codée en dur, une catégorie ajoutée en base apparaît directement.
+  const categoriesDisponibles = Array.from(
+    new Set(
+      materielsEnStock
+        .map((material) => material.categorie)
+        .filter((categorie): categorie is string => !!categorie)
+    )
+  ).sort((a, b) => a.localeCompare(b, "fr"));
+
+  const materielsFiltres = materielsEnStock.filter((material) => {
+    const terme = recherche.trim().toLowerCase();
+    const correspondRecherche =
+      !terme ||
+      [material.designation, material.categorie, material.nomenclature]
+        .filter((valeur): valeur is string => !!valeur)
+        .some((valeur) => valeur.toLowerCase().includes(terme));
+    const correspondStatut =
+      filtreStatut === "all" || material.statut === filtreStatut;
+    const correspondCategorie =
+      filtreCategorie === "all" || material.categorie === filtreCategorie;
+    return correspondRecherche && correspondStatut && correspondCategorie;
+  });
+
   // State for nouvel ordre de sortie
   const [showNouvelOrdre, setShowNouvelOrdre] = useState<boolean>(false);
   const [nouvelOrdreReference, setNouvelOrdreReference] = useState<string | null>(null);
@@ -92,6 +132,10 @@ export function Distribution({ initialDemande, onInitialDemandeConsumed, sortieC
 
   // State for material selected from inventory to add to nouvel ordre
   const [selectedMaterialForNouvelOrdre, setSelectedMaterialForNouvelOrdre] = useState<MaterialOption | null>(null);
+
+  // Fiche matériel ouverte par le bouton « Détails » : affichée telle qu'elle
+  // a été lue en base, sans donnée inventée.
+  const [materialDetails, setMaterialDetails] = useState<MaterialOption | null>(null);
 
   // Demande à reprendre dans le formulaire de l'onglet « Ordres de sortie »
   // (posée ci-dessous par l'effet d'ouverture automatique).
@@ -190,11 +234,32 @@ export function Distribution({ initialDemande, onInitialDemandeConsumed, sortieC
     setNouvelOrdreReference(null);
     setSelectedMaterialForNouvelOrdre(null);
 
+    if (/ordre de sortie existe déjà pour cette demande|une demande ne porte qu'un seul ordre/i.test(message)) {
+      setDemandeAPreRemplir(null);
+      setShowNouvelOrdre(false);
+      setFiltreSorties((prev) => ({ statut: "toutes", version: prev.version + 1 }));
+      setActiveTab("ordres");
+      toast.info("Cette demande a déjà un ordre de sortie", {
+        description: message,
+      });
+      return;
+    }
+
     // Show error toast
     toast.error("Erreur lors de la création", {
       description: message
     });
   };
+
+  useEffect(() => {
+    if (
+      activeTab === "ordres" &&
+      nouvelOrdreError &&
+      /ordre de sortie existe déjà pour cette demande|une demande ne porte qu'un seul ordre/i.test(nouvelOrdreError)
+    ) {
+      void sortiesActionsStore.refresh();
+    }
+  }, [activeTab, nouvelOrdreError]);
 
   // ── Aiguillage par rôle ──────────────────────────────────────────────
   // Le magasinier dispose de SON espace : préparation + signature 1, sans
@@ -312,18 +377,15 @@ export function Distribution({ initialDemande, onInitialDemandeConsumed, sortieC
                       <div className="relative">
                         <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
                         <Input
-                          placeholder="Rechercher par nom, série, marque, modèle..."
-                          value=""
-                          onChange={(e) => {/* No-op - kept for compatibility */}}
+                          placeholder="Rechercher par désignation, nomenclature, catégorie..."
+                          value={recherche}
+                          onChange={(e) => setRecherche(e.target.value)}
                           className="pl-10"
                         />
                       </div>
                     </div>
                     <div className="flex gap-2">
-                      <Select
-                        value="all"
-                        onValueChange={(v) => {/* No-op - kept for compatibility */}}
-                      >
+                      <Select value={filtreStatut} onValueChange={setFiltreStatut}>
                         <SelectTrigger className="w-48">
                           <SelectValue placeholder="Statut" />
                         </SelectTrigger>
@@ -332,29 +394,53 @@ export function Distribution({ initialDemande, onInitialDemandeConsumed, sortieC
                           <SelectItem value="en_stock">En stock</SelectItem>
                           <SelectItem value="distribue">Distribué</SelectItem>
                           <SelectItem value="maintenance">Maintenance</SelectItem>
+                          <SelectItem value="reforme">Réformé</SelectItem>
+                          <SelectItem value="sortie">Sorti</SelectItem>
                         </SelectContent>
                       </Select>
                       <Select
-                        value="all"
-                        onValueChange={(v) => {/* No-op - kept for compatibility */}}
+                        value={filtreCategorie}
+                        onValueChange={setFiltreCategorie}
                       >
                         <SelectTrigger className="w-48">
                           <SelectValue placeholder="Catégorie" />
                         </SelectTrigger>
                         <SelectContent>
                           <SelectItem value="all">Toutes catégories</SelectItem>
-                          {/* Categories will be dynamically generated from materials */}
+                          {categoriesDisponibles.map((categorie) => (
+                            <SelectItem key={categorie} value={categorie}>
+                              {categorie}
+                            </SelectItem>
+                          ))}
                         </SelectContent>
                       </Select>
                     </div>
                   </div>
                   <div className="flex items-center justify-between text-sm text-muted-foreground">
                     <span>
-                      {materielsEnStock.length} matériau(s) affiché(s)
+                      {materielsFiltres.length} matériau(s) affiché(s)
+                      {materielsFiltres.length !== materielsEnStock.length
+                        ? ` sur ${materielsEnStock.length} en stock`
+                        : ""}
                     </span>
                     <span className="flex items-center gap-1">
-                      <Filter className="h-3 w-3" />
-                      Mode Compatibilité
+                      {isRefreshing ? (
+                        <RefreshCw className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Filter className="h-3 w-3" />
+                      )}
+                      {messageErreur
+                        ? messageErreur
+                        : isRefreshing
+                          ? "Synchronisation avec le serveur…"
+                          : derniereSync
+                            ? `Stock serveur — synchronisé à ${new Date(
+                                derniereSync
+                              ).toLocaleTimeString("fr-FR", {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}`
+                            : "Stock serveur"}
                     </span>
                   </div>
                 </div>
@@ -378,9 +464,26 @@ export function Distribution({ initialDemande, onInitialDemandeConsumed, sortieC
                     <p>Aucun matériau en stock</p>
                     <p className="text-sm">Le stock réel est vide ou le serveur est injoignable</p>
                   </div>
+                ) : materielsFiltres.length === 0 ? (
+                  <div className="text-center py-8 text-muted-foreground">
+                    <Filter className="h-12 w-12 mx-auto mb-4 opacity-50" />
+                    <p>Aucun matériau ne correspond aux filtres</p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="mt-4"
+                      onClick={() => {
+                        setRecherche("");
+                        setFiltreStatut("all");
+                        setFiltreCategorie("all");
+                      }}
+                    >
+                      Réinitialiser les filtres
+                    </Button>
+                  </div>
                 ) : (
                   <div className="space-y-4">
-                    {materielsEnStock.map((material) => (
+                    {materielsFiltres.map((material) => (
                       <div
                         key={material.documentId}
                         className="flex flex-col items-start justify-between p-4 border rounded-lg gap-4 hover:bg-muted/20 transition-colors"
@@ -411,9 +514,7 @@ export function Distribution({ initialDemande, onInitialDemandeConsumed, sortieC
                                       : "bg-gray-50 text-gray-800"
                               }`}
                               >
-                                {material.statut === "en_stock" ? "En Stock" :
-                                 material.statut === "distribue" ? "Distribué" :
-                                 material.statut === "maintenance" ? "Maintenance" : material.statut}
+                                {LIBELLES_STATUT_STOCK[material.statut ?? ""] ?? material.statut}
                               </span>
                             </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm text-muted-foreground">
@@ -422,8 +523,8 @@ export function Distribution({ initialDemande, onInitialDemandeConsumed, sortieC
                                 <span>{material.categorie || "—"}</span>
                               </div>
                               <div className="flex items-center gap-1">
-                                <span className="font-medium">Numéro de série:</span>
-                                <span className="font-mono">{material.numeroSerie || "—"}</span>
+                                <span className="font-medium">Nomenclature:</span>
+                                <span className="font-mono">{material.nomenclature || "—"}</span>
                               </div>
                               <div className="flex items-center gap-1">
                                 <span className="font-medium">Valeur unitaire:</span>
@@ -472,12 +573,7 @@ export function Distribution({ initialDemande, onInitialDemandeConsumed, sortieC
                             variant="outline"
                             className="flex-1 lg:flex-none"
                             size="sm"
-                            onClick={() => {
-                              // View material details - placeholder
-                              toast.info("Détails du matériau", {
-                                description: `${material.designation} - Référence: ${material.documentId}`
-                              });
-                            }}
+                            onClick={() => setMaterialDetails(material)}
                           >
                             <Eye className="h-3 w-3 mr-2" />
                             Détails
@@ -505,10 +601,18 @@ export function Distribution({ initialDemande, onInitialDemandeConsumed, sortieC
               />
             )}
 
-            {/* Rôle sans droit de création : historique des sorties à valider. */}
-            {userRole !== "depositaire" && (
-              <DistributionRequests />
-            )}
+            {/* Demandes lues dans la BASE (aucune liste locale) :
+                - Dépositaire : la liste des demandes de distribution s'affiche ici,
+                  et « Créer l'ordre de sortie » préremplit le formulaire ci-dessus
+                  (direction, lignes et pièce justificative issus de la demande) ;
+                - Autres rôles (admin, comptable) : consultation, sans décision. */}
+            <DecisionRequests
+              onCreerOrdreSortie={
+                userRole === "depositaire"
+                  ? (demande) => setDemandeAPreRemplir(demande)
+                  : undefined
+              }
+            />
           </TabsContent>
 
           {/* Ordres de sortie Tab */}
@@ -577,6 +681,127 @@ export function Distribution({ initialDemande, onInitialDemandeConsumed, sortieC
             <ListeOrdresSortie filtreStatut={filtreSorties} />
           </TabsContent>
         </Tabs>
+
+        {/* Fiche détaillée : champs de la fiche matériel lus en base. */}
+        <Dialog
+          open={materialDetails !== null}
+          onOpenChange={(open) => {
+            if (!open) setMaterialDetails(null);
+          }}
+        >
+          <DialogContent className="sm:max-w-lg">
+            {materialDetails && (
+              <>
+                <DialogHeader>
+                  <DialogTitle>Détails du matériel</DialogTitle>
+                  <DialogDescription>
+                    {materialDetails.designation}
+                  </DialogDescription>
+                </DialogHeader>
+
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+                  {materialDetails.photos?.[0] ||
+                  materialDetails.photoDeLigne ? (
+                    <img
+                      src={
+                        materialDetails.photos?.[0] ||
+                        materialDetails.photoDeLigne
+                      }
+                      alt={materialDetails.designation}
+                      className="h-20 w-20 rounded-lg object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-20 w-20 items-center justify-center rounded-lg bg-muted">
+                      <Package className="h-8 w-8 text-muted-foreground" />
+                    </div>
+                  )}
+
+                  <dl className="grid flex-1 grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+                    <div>
+                      <dt className="text-muted-foreground">Catégorie</dt>
+                      <dd>{materialDetails.categorie || "—"}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">Nomenclature</dt>
+                      <dd className="font-mono">
+                        {materialDetails.nomenclature || "—"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">Statut</dt>
+                      <dd>
+                        {LIBELLES_STATUT_STOCK[
+                          materialDetails.statut ?? ""
+                        ] ??
+                          materialDetails.statut ??
+                          "—"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">
+                        Quantité en stock
+                      </dt>
+                      <dd className="font-mono">
+                        {materialDetails.quantiteStock ?? 0}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">
+                        Valeur unitaire
+                      </dt>
+                      <dd className="font-mono">
+                        {materialDetails.valeurUnitaire != null
+                          ? `${materialDetails.valeurUnitaire.toLocaleString(
+                              "fr-FR"
+                            )} FCFA`
+                          : "Non renseignée"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">
+                        Valeur du stock
+                      </dt>
+                      <dd className="font-mono">
+                        {materialDetails.valeurUnitaire != null
+                          ? `${(
+                              (materialDetails.quantiteStock ?? 0) *
+                              materialDetails.valeurUnitaire
+                            ).toLocaleString("fr-FR")} FCFA`
+                          : "—"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">Référence fiche</dt>
+                      <dd className="font-mono break-all">
+                        {materialDetails.documentId}
+                      </dd>
+                    </div>
+                    {materialDetails.dateCreation && (
+                      <div>
+                        <dt className="text-muted-foreground">Créée le</dt>
+                        <dd>
+                          {new Date(
+                            materialDetails.dateCreation
+                          ).toLocaleDateString("fr-FR")}
+                        </dd>
+                      </div>
+                    )}
+                  </dl>
+                </div>
+
+                <div className="flex justify-end">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setMaterialDetails(null)}
+                  >
+                    Fermer
+                  </Button>
+                </div>
+              </>
+            )}
+          </DialogContent>
+        </Dialog>
       </div>
     </div>
   );

@@ -69,7 +69,7 @@ const navItems = [
     title: "Mini-journal Direction",
     icon: BookOpen,
     key: "journalDirection",
-    description: "Sorties remises de ma direction"
+    description: "Arrivées et sorties de ma direction"
   },
   {
     title: "Équipements",
@@ -144,12 +144,16 @@ interface SimpleSidebarProps {
   activeSection: string
   onSectionChange: (section: string) => void
   user?: User
+  demandesEnAttenteCount?: number
   isMobile?: boolean
   onClose?: () => void
 }
 
-export function SimpleSidebar({ activeSection, onSectionChange, user, isMobile = false, onClose }: SimpleSidebarProps) {
+export function SimpleSidebar({ activeSection, onSectionChange, user, demandesEnAttenteCount = 0, isMobile = false, onClose }: SimpleSidebarProps) {
   const [transfertsEnAttente, setTransfertsEnAttente] = useState(0)
+  const [sortiesApreparer, setSortiesApreparer] = useState(0)
+  const [sortiesASignerDepositaire, setSortiesASignerDepositaire] = useState(0)
+  const [sortiesAAutoriser, setSortiesAAutoriser] = useState(0)
   // Pièces « Arrivée Matériel » qui attendent UNE ACTION de ce rôle (contrôle
   // magasinier, signature logistique, validation dépositaire). Indicateur
   // d'ÉTAT dérivé du serveur, comme le compteur de transferts : il ne se
@@ -164,16 +168,71 @@ export function SimpleSidebar({ activeSection, onSectionChange, user, isMobile =
   const allowedPages = user?.role === 'admin'
     ? navItems.map((item) => item.key)
     : (ROLES_CONFIG[userRole]?.pages || navItems.map((item) => item.key))
-  // La rubrique Distribution est retirée du menu de tous les rôles.
-  const visibleItems = navItems.filter(
-    (item) =>
-      allowedPages.includes(item.key) &&
-      item.key !== 'distribution'
-  )
+  const visibleItems = navItems.filter((item) => allowedPages.includes(item.key))
 
   const roleLabel =
     ROLES_CONFIG[userRole]?.label ||
     (user?.role === 'admin' ? 'Administrateur Système — données en consultation' : 'Personnel')
+
+  // Badge « Préparation sorties » : total filtré serveur des ordres en
+  // attente de la première signature du magasinier, via le sondage partagé.
+  useEffect(() => {
+    if (user?.role !== "magasinier") {
+      setSortiesApreparer(0)
+      return
+    }
+
+    const unsubscribe = sortiesActionsStore.subscribe((state) => {
+      if (state.totalEnPreparation !== null) {
+        setSortiesApreparer(state.totalEnPreparation)
+      }
+    })
+    const libererSon = sortiesActionsStore.acquire()
+    return () => {
+      unsubscribe()
+      libererSon()
+    }
+  }, [user?.id, user?.role])
+
+  // Badge « Distribution » : ordres en attente de la signature dépositaire
+  // après la signature du magasinier, lu depuis le sondage partagé.
+  useEffect(() => {
+    if (user?.role !== "depositaire") {
+      setSortiesASignerDepositaire(0)
+      return
+    }
+
+    const unsubscribe = sortiesActionsStore.subscribe((state) => {
+      if (state.totalASignerDepositaire !== null) {
+        setSortiesASignerDepositaire(state.totalASignerDepositaire)
+      }
+    })
+    const libererSon = sortiesActionsStore.acquire({ depositaire: true })
+    return () => {
+      unsubscribe()
+      libererSon()
+    }
+  }, [user?.id, user?.role])
+
+  // Badge « Autorisation sorties » : ordres ayant déjà les signatures du
+  // magasinier et du dépositaire, en attente de la signature logistique.
+  useEffect(() => {
+    if (user?.role !== "logistique") {
+      setSortiesAAutoriser(0)
+      return
+    }
+
+    const unsubscribe = sortiesActionsStore.subscribe((state) => {
+      if (state.totalAAutoriser !== null) {
+        setSortiesAAutoriser(state.totalAAutoriser)
+      }
+    })
+    const libererSon = sortiesActionsStore.acquire({ autorisation: true })
+    return () => {
+      unsubscribe()
+      libererSon()
+    }
+  }, [user?.id, user?.role])
 
   useEffect(() => {
     const role = user?.role
@@ -337,6 +396,34 @@ export function SimpleSidebar({ activeSection, onSectionChange, user, isMobile =
                         {arriveesEnAttente}
                       </span>
                     )}
+                    {item.key === "requests" &&
+                      user?.role === "depositaire" &&
+                      demandesEnAttenteCount > 0 && (
+                        <span className="flex-shrink-0 rounded-full bg-red-500 px-2 py-0.5 text-xs text-white">
+                          {demandesEnAttenteCount}
+                        </span>
+                      )}
+                    {item.key === "distribution" &&
+                      user?.role === "depositaire" &&
+                      sortiesASignerDepositaire > 0 && (
+                        <span className="flex-shrink-0 rounded-full bg-red-500 px-2 py-0.5 text-xs text-white">
+                          {sortiesASignerDepositaire}
+                        </span>
+                      )}
+                    {item.key === "distribution" &&
+                      user?.role === "magasinier" &&
+                      sortiesApreparer > 0 && (
+                        <span className="flex-shrink-0 rounded-full bg-red-500 px-2 py-0.5 text-xs text-white">
+                          {sortiesApreparer}
+                        </span>
+                      )}
+                    {item.key === "distribution" &&
+                      user?.role === "logistique" &&
+                      sortiesAAutoriser > 0 && (
+                        <span className="flex-shrink-0 rounded-full bg-red-500 px-2 py-0.5 text-xs text-white">
+                          {sortiesAAutoriser}
+                        </span>
+                      )}
                   </div>
                   {item.description && (
                     <div className="text-xs text-sidebar-foreground/50 mt-0.5 truncate hidden sm:block">

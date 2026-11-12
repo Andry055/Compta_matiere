@@ -19,6 +19,7 @@
 
 /** UID du content-type direction. */
 const DIRECTION_UID = 'api::direction.direction';
+const USER_UID = 'plugin::users-permissions.user';
 
 /**
  * @param {object} strapi instance Strapi
@@ -28,6 +29,21 @@ const DIRECTION_UID = 'api::direction.direction';
  *                                  correspond à son département)
  */
 async function getDirectionIdsDuUtilisateur(strapi, user) {
+  if (user && user.id) {
+    try {
+      const profil = await strapi.db.query(USER_UID).findOne({
+        where: { id: user.id },
+        populate: { direction: true },
+      });
+      const directionId = profil && profil.direction && profil.direction.documentId;
+      if (directionId) return [directionId];
+    } catch (e) {
+      strapi.log.warn(
+        `[direction] Impossible de lire la direction du profil #${user.id} : ${e.message}`
+      );
+    }
+  }
+
   const departement = (user && user.department) || '';
   const separateur = departement.indexOf(' - ');
   const directionNom = separateur >= 0

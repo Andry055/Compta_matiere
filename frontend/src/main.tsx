@@ -10,6 +10,13 @@ import "./styles/console.css";
 // restitue les classes manquantes, utilisées par l'application mais
 // silencieusement ignorées par le navigateur.
 import "./styles/utilities.css";
+// Thème : applique la préférence connue AVANT le premier rendu (pas de
+// clignotement clair → sombre) et installe l'écoute du thème système.
+import { appliquerTheme, initialiserTheme, themeLocal } from "./lib/theme";
+
+initialiserTheme();
+const themeInitial = themeLocal();
+if (themeInitial) appliquerTheme(themeInitial);
 
 createRoot(document.getElementById("root")!).render(
   <>

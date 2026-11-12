@@ -18,11 +18,12 @@ import { Users } from "./Users"
 import { Settings } from "./Settings"
 import { ThemeToggle } from "./ThemeToggle"
 import { NotificationBell } from "./NotificationBell"
-import { Menu, Shield, X, LogOut } from "lucide-react"
+import { BoutonDeconnexion } from "./BoutonDeconnexion"
+import { Menu, Shield, X } from "lucide-react"
 import logo from "../../assets/logo.png"
 import { useState, useEffect } from "react"
 import { User } from "../App"
-import type { DemandeRecord } from "../lib/demandes"
+import { fetchDemandesDetail, type DemandeRecord } from "../lib/demandes"
 import { ROLES_CONFIG, AppRole } from "../types/roles"
 import { ErrorBoundary } from "./ErrorBoundary"
 import { sortiesActionsStore } from "../lib/sortiesActionsStore"
@@ -57,6 +58,7 @@ export function DashboardLayout({ user, onLogout, notificationVersion = 0 }: Das
   // l'écran Décision (clic « Créer l'ordre de sortie »), elle ouvre la page
   // Distribution sur l'onglet « Ordres de sortie » avec le formulaire prérempli.
   const [ordreSortieDemande, setOrdreSortieDemande] = useState<DemandeRecord | null>(null)
+  const [demandesEnAttente, setDemandesEnAttente] = useState<DemandeRecord[]>([])
 
   // Navigation programmatique depuis un écran (ex. PV de réception → journal).
   // Passée aux écrans via la prop onNavigate.
@@ -95,6 +97,34 @@ export function DashboardLayout({ user, onLogout, notificationVersion = 0 }: Das
       setActiveSection("dashboard")
     }
   }, [user.role, roleConfig, activeSection])
+
+  // Le compteur du dépositaire représente les demandes encore à décider,
+  // indépendamment de l'état « lu » des notifications d'information.
+  useEffect(() => {
+    if (user.role !== "depositaire") {
+      setDemandesEnAttente([])
+      return
+    }
+
+    let annule = false
+    const recharger = async () => {
+      const resultat = await fetchDemandesDetail()
+      if (!annule && resultat.ok) {
+        setDemandesEnAttente(
+          resultat.demandes.filter((demande) => demande.statut === "En attente")
+        )
+      }
+    }
+
+    void recharger()
+    const intervalle = window.setInterval(recharger, 30000)
+    window.addEventListener("focus", recharger)
+    return () => {
+      annule = true
+      window.clearInterval(intervalle)
+      window.removeEventListener("focus", recharger)
+    }
+  }, [user.id, user.role, activeSection, notificationVersion])
 
   const renderContent = () => {
     switch (activeSection) {
@@ -152,6 +182,7 @@ export function DashboardLayout({ user, onLogout, notificationVersion = 0 }: Das
             onDetailConsumed={() => setRequestDetailId(null)}
             demandeCibleId={demandeCibleId ?? undefined}
             onDemandeCibleConsumed={() => setDemandeCibleId(null)}
+            onDemandesEnAttenteChange={setDemandesEnAttente}
             onCreerOrdreSortie={handleCreerOrdreSortie}
           />
         )
@@ -188,10 +219,8 @@ export function DashboardLayout({ user, onLogout, notificationVersion = 0 }: Das
     }
   }
 
-  // Ouverture d'une pièce depuis une notification de la cloche du navbar : la
-  // cible est posée AVANT le changement d'écran (handleSectionChange effacerait
-  // toute cible), pour que l'écran Arrivée Matériel s'ouvre directement sur le
-  // bon de livraison à traiter.
+  // Ouverture d'une pièce depuis une notification : afficher Arrivée Matériel
+  // directement sur le bon de livraison concerné, pas sur le tableau de bord.
   const handleOuvrirNotification = (entreeId: string | number) => {
     setEntreeCibleId(entreeId)
     setActiveSection("arrivee")
@@ -263,6 +292,7 @@ export function DashboardLayout({ user, onLogout, notificationVersion = 0 }: Das
           activeSection={activeSection}
           onSectionChange={handleSectionChange}
           user={user}
+          demandesEnAttenteCount={demandesEnAttente.length}
           isMobile={isMobile}
           onClose={() => setMobileMenuOpen(false)}
         />
@@ -310,8 +340,10 @@ export function DashboardLayout({ user, onLogout, notificationVersion = 0 }: Das
             <div className="hidden md:flex flex-col items-end">
               <span className="text-sm font-medium text-foreground">{user.name}</span>
               <span className="text-xs text-muted-foreground">
-                {roleConfig?.label ||
-                  (user.role === 'admin' ? 'Administrateur — données en consultation' : user.department)}
+                {user.role === 'demandeur'
+                  ? `${user.directionName || user.department || 'Direction non renseignee'}`
+                  : roleConfig?.label ||
+                    (user.role === 'admin' ? 'Administrateur - donnees en consultation' : user.department)}
               </span>
             </div>
 
@@ -323,24 +355,19 @@ export function DashboardLayout({ user, onLogout, notificationVersion = 0 }: Das
                 « nouvelle demande » ouvre la demande concernée. */}
             <NotificationBell
               user={user}
+              demandesEnAttente={demandesEnAttente}
               version={notificationVersion}
               onOpenEntree={handleOuvrirNotification}
               onOpenSortie={handleOuvrirSortieNotification}
               onOpenDemande={handleOuvrirDemande}
+              onOpenTransfert={() => setActiveSection("transferts")}
             />
 
             {/* Theme Toggle */}
             <ThemeToggle />
 
-            {/* Logout */}
-            <button
-              onClick={onLogout}
-              className="inline-flex items-center justify-center h-9 w-9 rounded-lg border border-border bg-background transition-colors hover:bg-destructive hover:text-destructive-foreground"
-              title="Se déconnecter"
-            >
-              <LogOut className="h-4 w-4" />
-              <span className="sr-only">Se déconnecter</span>
-            </button>
+            {/* Logout : confirmation en pop-over sous l'icône */}
+            <BoutonDeconnexion onLogout={onLogout} />
           </div>
         </header>
 

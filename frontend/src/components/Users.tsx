@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  AlertTriangle,
   Building2,
   Calendar,
   Loader2,
@@ -67,6 +68,11 @@ export function Users({ user }: { user: AppUser }) {
   const [modalMode, setModalMode] = useState<"create" | "edit">("create");
   const [selectedUser, setSelectedUser] = useState<UserAccount | null>(null);
   const [actionEnCours, setActionEnCours] = useState<number | null>(null);
+  const [confirmation, setConfirmation] = useState<{
+    action: "supprimer" | "suspendre" | "reactiver";
+    compte: UserAccount;
+  } | null>(null);
+  const [erreurAction, setErreurAction] = useState("");
 
   const messageErreurAction = (e: unknown): string => {
     const axiosErr = e as {
@@ -82,45 +88,63 @@ export function Users({ user }: { user: AppUser }) {
   const estMonCompte = (compte: UserAccount) =>
     user.strapiId != null && user.strapiId === compte.id;
 
-  const basculerSecurite = async (compte: UserAccount) => {
-    const suspendre = compte.status !== "Suspendu";
-    const question = suspendre
-      ? `Suspendre le compte de ${compte.username} ? Il ne pourra plus se connecter tant qu'il n'est pas réactivé.`
-      : `Réactiver le compte de ${compte.username} ?`;
-    if (!window.confirm(question)) return;
+  const demanderSecurite = (compte: UserAccount) => {
+    setErreurAction("");
+    setConfirmation({
+      action: compte.status === "Suspendu" ? "reactiver" : "suspendre",
+      compte,
+    });
+  };
 
+  const demanderSuppression = (compte: UserAccount) => {
+    setErreurAction("");
+    setConfirmation({ action: "supprimer", compte });
+  };
+
+  const confirmerAction = async () => {
+    if (!confirmation) return;
+    const { action, compte } = confirmation;
+    setErreurAction("");
     setActionEnCours(compte.id);
     try {
-      await updateUser(compte.id, {
-        status: suspendre ? "Suspendu" : "Actif",
-      });
+      if (action === "supprimer") {
+        await deleteUser(compte.id);
+      } else {
+        await updateUser(compte.id, {
+          status: action === "suspendre" ? "Suspendu" : "Actif",
+        });
+      }
+      setConfirmation(null);
       await loadUsers();
     } catch (e) {
-      window.alert(messageErreurAction(e));
+      setErreurAction(messageErreurAction(e));
     } finally {
       setActionEnCours(null);
     }
   };
 
-  const supprimerCompte = async (compte: UserAccount) => {
-    if (
-      !window.confirm(
-        `Supprimer définitivement le compte de ${compte.username} ? Cette action est irréversible.`
-      )
-    ) {
-      return;
-    }
-
-    setActionEnCours(compte.id);
-    try {
-      await deleteUser(compte.id);
-      await loadUsers();
-    } catch (e) {
-      window.alert(messageErreurAction(e));
-    } finally {
-      setActionEnCours(null);
-    }
-  };
+  const confirmationTexte = confirmation
+    ? {
+        supprimer: {
+          titre: "Supprimer l'utilisateur",
+          message: `Le compte de ${confirmation.compte.username} sera définitivement supprimé. Cette action est irréversible.`,
+          bouton: "Supprimer",
+          classe: "bg-red-600 text-white hover:bg-red-700",
+        },
+        suspendre: {
+          titre: "Suspendre le compte",
+          message: `Le compte de ${confirmation.compte.username} sera suspendu et ne pourra plus se connecter tant qu'il n'est pas réactivé.`,
+          bouton: "Suspendre",
+          classe: "bg-orange-600 text-white hover:bg-orange-700",
+        },
+        reactiver: {
+          titre: "Réactiver le compte",
+          message: `Le compte de ${confirmation.compte.username} sera réactivé et pourra à nouveau se connecter.`,
+          bouton: "Réactiver",
+          classe: "bg-green-600 text-white hover:bg-green-700",
+        },
+      }[confirmation.action]
+    : null;
 
   const ouvrirCreation = () => {
     setSelectedUser(null);
@@ -425,7 +449,7 @@ export function Users({ user }: { user: AppUser }) {
                         </button>
                         <button
                           type="button"
-                          onClick={() => void basculerSecurite(user)}
+                          onClick={() => demanderSecurite(user)}
                           disabled={
                             actionEnCours === user.id || estMonCompte(user)
                           }
@@ -451,7 +475,7 @@ export function Users({ user }: { user: AppUser }) {
                         </button>
                         <button
                           type="button"
-                          onClick={() => void supprimerCompte(user)}
+                          onClick={() => demanderSuppression(user)}
                           disabled={
                             actionEnCours === user.id || estMonCompte(user)
                           }
@@ -474,6 +498,79 @@ export function Users({ user }: { user: AppUser }) {
           </table>
         </div>
       </div>
+
+      {confirmation && confirmationTexte && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirmation-titre"
+        >
+          <div className="w-full max-w-md rounded-lg border border-border bg-card p-6 shadow-xl">
+            <div className="flex items-start gap-3">
+              <div
+                className={`rounded-full p-2 ${
+                  confirmation.action === "supprimer"
+                    ? "bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400"
+                    : confirmation.action === "suspendre"
+                      ? "bg-orange-100 text-orange-600 dark:bg-orange-900/30 dark:text-orange-400"
+                      : "bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400"
+                }`}
+              >
+                {confirmation.action === "supprimer" ? (
+                  <Trash2 className="h-5 w-5" />
+                ) : confirmation.action === "suspendre" ? (
+                  <AlertTriangle className="h-5 w-5" />
+                ) : (
+                  <Shield className="h-5 w-5" />
+                )}
+              </div>
+              <div className="flex-1">
+                <h3
+                  id="confirmation-titre"
+                  className="text-lg text-card-foreground"
+                >
+                  {confirmationTexte.titre}
+                </h3>
+                <p className="mt-2 text-sm text-muted-foreground">
+                  {confirmationTexte.message}
+                </p>
+              </div>
+            </div>
+
+            {erreurAction && (
+              <div
+                role="alert"
+                className="mt-4 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"
+              >
+                {erreurAction}
+              </div>
+            )}
+
+            <div className="mt-6 flex gap-3">
+              <button
+                type="button"
+                onClick={() => setConfirmation(null)}
+                disabled={actionEnCours !== null}
+                className="flex-1 rounded-lg border border-border px-4 py-2 text-muted-foreground transition-colors hover:bg-muted/50 disabled:opacity-50"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmerAction()}
+                disabled={actionEnCours !== null}
+                className={`flex flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2 transition-colors disabled:opacity-50 ${confirmationTexte.classe}`}
+              >
+                {actionEnCours !== null && (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                )}
+                {confirmationTexte.bouton}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <UserAccountModal
         open={modalOpen}

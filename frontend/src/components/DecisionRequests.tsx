@@ -38,6 +38,8 @@ interface DecisionRequestsProps {
   demandeCibleId?: string;
   /** Notifie le parent que la demande visée a été prise en compte. */
   onDemandeCibleConsumed?: () => void;
+  /** Met à jour le compteur des demandes encore à décider dans le tableau de bord. */
+  onDemandesEnAttenteChange?: (demandes: DemandeRecord[]) => void;
   /**
    * ÉTAPE 3 « ouverte » : au lieu de créer l'ordre d'un seul clic (le
    * serveur préremplirait tout en base), le bouton transmet la demande au
@@ -73,6 +75,7 @@ export function DecisionRequests({
   user,
   demandeCibleId,
   onDemandeCibleConsumed,
+  onDemandesEnAttenteChange,
   onCreerOrdreSortie,
 }: DecisionRequestsProps) {
   const [demandes, setDemandes] = useState<DemandeRecord[] | null>(null);
@@ -103,6 +106,9 @@ export function DecisionRequests({
     const resultat = await fetchDemandesDetail();
     if (resultat.ok) {
       setDemandes(resultat.demandes);
+      onDemandesEnAttenteChange?.(
+        resultat.demandes.filter((demande) => demande.statut === "En attente")
+      );
       setOrigineDetail(null);
     } else {
       setDemandes(null);
@@ -119,7 +125,7 @@ export function DecisionRequests({
       );
     }
     setChargement(false);
-  }, []);
+  }, [onDemandesEnAttenteChange]);
 
   useEffect(() => {
     charger();

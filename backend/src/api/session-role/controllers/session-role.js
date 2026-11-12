@@ -296,6 +296,8 @@ module.exports = {
     const username = String(body.username || '').trim();
     const email = String(body.email || '').trim().toLowerCase();
     const password = String(body.password || '');
+    const confirmPassword =
+      body.confirmPassword !== undefined ? String(body.confirmPassword) : null;
 
     if (username.length < 3) {
       return reponseErreur(
@@ -314,6 +316,14 @@ module.exports = {
         400,
         'ValidationError',
         'Le mot de passe doit comporter au moins 6 caractères.'
+      );
+    }
+    if (confirmPassword !== null && confirmPassword !== password) {
+      return reponseErreur(
+        ctx,
+        400,
+        'ValidationError',
+        'Les mots de passe ne correspondent pas.'
       );
     }
 
@@ -420,6 +430,17 @@ module.exports = {
           400,
           'ValidationError',
           'Le mot de passe doit comporter au moins 6 caractères.'
+        );
+      }
+      if (
+        body.confirmPassword !== undefined &&
+        String(body.confirmPassword) !== password
+      ) {
+        return reponseErreur(
+          ctx,
+          400,
+          'ValidationError',
+          'Les mots de passe ne correspondent pas.'
         );
       }
       data.password = password;

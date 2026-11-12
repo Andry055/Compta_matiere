@@ -18,7 +18,9 @@ import {
   CheckCircle,
   RefreshCw,
   Truck,
-  User
+  User,
+  FileSpreadsheet,
+  FileDown
 } from "lucide-react";
 import { useSortiesLive } from "@/lib/useSortiesLive";
 import { fetchSessionRole, SortieRecord } from "@/lib/api";
@@ -26,6 +28,10 @@ import { mapStrapiUser } from "@/lib/session";
 import { preparerSortie } from "@/lib/api";
 import { estAPreparerPourMagasinier, ordresAAutoriser } from "@/lib/sortieControle";
 import { estARemettre } from "@/lib/remiseSortie";
+import {
+  genererExcelSortiesDistribution,
+  genererPdfSortiesDistribution,
+} from "@/lib/sortiesDistributionDocuments";
 import { toast } from "sonner";
 import { DepositaireOrdreSortie } from "./DepositaireOrdreSortie";
 import { RemiseOrdreSortie } from "./RemiseOrdreSortie";
@@ -54,6 +60,7 @@ export function ListeOrdresSortie({
   // que l'utilisateur imprime le bon signé.
   const [remiseRecemmentEnregistree, setRemiseRecemmentEnregistree] =
     useState<SortieRecord | null>(null);
+  const [exportEnCours, setExportEnCours] = useState<"excel" | "pdf" | null>(null);
   useEffect(() => {
     if (filtreStatut) {
       const nouveauStatut = typeof filtreStatut === "object" ? filtreStatut.statut : filtreStatut;
@@ -102,6 +109,25 @@ export function ListeOrdresSortie({
   const magasinerAPreparedCount = totalEnPreparation ?? 0;
   const isLoadingCount = totalEnPreparation === null;
 
+  const exporter = async (format: "excel" | "pdf") => {
+    setExportEnCours(format);
+    try {
+      if (format === "excel") {
+        await genererExcelSortiesDistribution(sortiesFiltrees);
+      } else {
+        genererPdfSortiesDistribution(sortiesFiltrees);
+      }
+      toast.success(`Export ${format.toUpperCase()} généré`, {
+        description: `${sortiesFiltrees.length} ordre(s) affiché(s) exporté(s).`,
+      });
+    } catch (error) {
+      console.error(`Erreur lors de l'export ${format.toUpperCase()} des sorties`, error);
+      toast.error(`Impossible de générer l'export ${format.toUpperCase()}.`);
+    } finally {
+      setExportEnCours(null);
+    }
+  };
+
   // Carte épinglée : l'ordre vient d'être remis, il a quitté « À remettre »
   // au rafraîchissement — on le garde affiché pour imprimer le bon signé.
   const carteRemisePincee =
@@ -140,6 +166,31 @@ export function ListeOrdresSortie({
         return false;
     }
   });
+
+  const sortiesDemandeesEnAttente = sortiesLive.filter(
+    (sortie) => sortie.statut === "Demandée"
+  );
+  const sortiesASignerParDepositaire = sortiesLive.filter(
+    (sortie) =>
+      sortie.statut === "En préparation" &&
+      sortie.magasinier_signed === true &&
+      sortie.depositaire_signed !== true
+  );
+  const sortiesAremettre = sortiesLive.filter(estARemettre);
+  const actionsDepositaireEnAttente =
+    sortiesDemandeesEnAttente.length +
+    sortiesASignerParDepositaire.length +
+    sortiesAremettre.length;
+
+  const badgeActionEnAttente = (nombre: number) =>
+    nombre > 0 ? (
+      <span
+        className="ml-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1.5 text-[11px] font-semibold leading-none text-white"
+        aria-label={`${nombre} action${nombre === 1 ? "" : "s"} en attente`}
+      >
+        {nombre}
+      </span>
+    ) : null;
 
   if (isLoadingRole) {
     return <div className="text-center py-8">Chargement des permissions...</div>;
@@ -195,14 +246,39 @@ export function ListeOrdresSortie({
       <CardHeader className="pb-2">
         <div className="flex items-center justify-between">
           <CardTitle className="text-base font-medium">Liste des ordres de sortie</CardTitle>
-          <Button
-            variant="outline"
-            onClick={() => { /* refreshSortiesLive(); */ }}
-            size="sm"
-          >
-            <RefreshCw className="mr-2 h-3 w-3" />
-            Rafraîchir
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {userRole === "depositaire" && (
+              <>
+                <Button
+                  variant="outline"
+                  onClick={() => void exporter("excel")}
+                  size="sm"
+                  disabled={exportEnCours !== null || sortiesFiltrees.length === 0}
+                >
+                  <FileSpreadsheet className="mr-2 h-3 w-3" />
+                  {exportEnCours === "excel" ? "Excel…" : "Excel"}
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => void exporter("pdf")}
+                  size="sm"
+                  disabled={exportEnCours !== null || sortiesFiltrees.length === 0}
+                >
+                  <FileDown className="mr-2 h-3 w-3" />
+                  {exportEnCours === "pdf" ? "PDF…" : "PDF"}
+                </Button>
+              </>
+            )}
+            <Button
+              variant="outline"
+              onClick={() => void refresh()}
+              size="sm"
+              disabled={isRefreshing}
+            >
+              <RefreshCw className={`mr-2 h-3 w-3${isRefreshing ? " animate-spin" : ""}`} />
+              Rafraîchir
+            </Button>
+          </div>
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -238,6 +314,8 @@ export function ListeOrdresSortie({
                   style={{ flex: "1 1 auto", minWidth: "120px" }}
                 >
                   <Truck className="h-3 w-3 mr-2" /> Toutes
+                  {userRole === "depositaire" &&
+                    badgeActionEnAttente(actionsDepositaireEnAttente)}
                 </TabsTrigger>
                 <TabsTrigger
                   value="demandees"
@@ -245,6 +323,8 @@ export function ListeOrdresSortie({
                   style={{ flex: "1 1 auto", minWidth: "120px" }}
                 >
                   <User className="h-3 w-3 mr-2" /> Demandées
+                  {userRole === "depositaire" &&
+                    badgeActionEnAttente(sortiesDemandeesEnAttente.length)}
                 </TabsTrigger>
                 <TabsTrigger
                   value="en_preparation"
@@ -252,6 +332,8 @@ export function ListeOrdresSortie({
                   style={{ flex: "1 1 auto", minWidth: "120px" }}
                 >
                   <RefreshCw className="h-3 w-3 mr-2" /> En préparation
+                  {userRole === "depositaire" &&
+                    badgeActionEnAttente(sortiesASignerParDepositaire.length)}
                 </TabsTrigger>
                 <TabsTrigger
                   value="validees"
@@ -259,6 +341,8 @@ export function ListeOrdresSortie({
                   style={{ flex: "1 1 auto", minWidth: "120px" }}
                 >
                   <CheckCircle className="h-3 w-3 mr-2" /> Validées
+                  {userRole === "depositaire" &&
+                    badgeActionEnAttente(sortiesAremettre.length)}
                 </TabsTrigger>
                 {userRole === "depositaire" && (
                   <TabsTrigger
@@ -267,6 +351,7 @@ export function ListeOrdresSortie({
                     style={{ flex: "1 1 auto", minWidth: "120px" }}
                   >
                     <Truck className="h-3 w-3 mr-2" /> À remettre
+                    {badgeActionEnAttente(sortiesAremettre.length)}
                   </TabsTrigger>
                 )}
                 {userRole === "logistique" && (
@@ -390,7 +475,9 @@ export function ListeOrdresSortie({
                         <DepositaireOrdreSortie
                           sortie={sortie}
                           onSuccess={() => void refresh()}
-                          onError={(message) => toast.error(message)}
+                          onError={() => {
+                            void refresh();
+                          }}
                         />
                       )}
                       {userRole === "depositaire" &&

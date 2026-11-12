@@ -40,8 +40,8 @@ function normaliserLigne(ligne, sens) {
     designation: ligne.designation || materiel.designation || null,
     nomenclature: ligne.nomenclature || materiel.nomenclature || null,
     materielId: (materiel && (materiel.documentId || materiel.id)) || null,
-    pieceJustificative: ligne.piece_justificative || (ligne.entree && ligne.entree.numero_facture) || null,
-    numeroFacture: (ligne.entree && ligne.entree.numero_facture) || null,
+    pieceJustificative: ligne.piece_justificative || null,
+    numeroFacture: null,
     numeroOrdre: ligne.numero_ordre || null,
   };
 }

@@ -5,6 +5,7 @@ import { NotificationBell } from "./NotificationBell";
 import { ENTREE_ADMIN_VIDE, type EntreeRecord } from "../lib/movements";
 import { fetchEntrees, fetchOrdresValidesPourDepositaire } from "../lib/api";
 import type { SortieRecord } from "../lib/movements";
+import type { DemandeRecord } from "../lib/demandes";
 import type { User } from "../App";
 
 vi.mock("../lib/api", () => ({
@@ -81,7 +82,11 @@ function badge(): string {
 describe("Cloche du navbar — point unique de notifications", () => {
   it("liste les actions en attente du rôle connecté dans le panneau", async () => {
     vi.mocked(fetchEntrees).mockResolvedValue([
-      entree({ id: "doc-1", reference: "ENT-2026-004" }),
+      entree({
+        id: "doc-1",
+        reference: "ENT-2026-004",
+        direction: "Direction des Ressources Humaines",
+      }),
     ]);
 
     render(<NotificationBell user={utilisateur("magasinier")} />);
@@ -93,6 +98,7 @@ describe("Cloche du navbar — point unique de notifications", () => {
     expect(
       screen.getByText(/L'entrée ENT-2026-004 \(BL BL-2026-0042\)/),
     ).toBeTruthy();
+    expect(screen.getByText(/Direction : Direction des Ressources Humaines/)).toBeTruthy();
   });
 
   it("compte ces actions dans le badge de la cloche", async () => {
@@ -127,6 +133,7 @@ describe("Cloche du navbar — point unique de notifications", () => {
     expect(onOpenEntree).toHaveBeenCalledWith("doc-7");
     // Le panneau se referme pour ne pas masquer la pièce ouverte.
     expect(screen.queryByText("Nouveau bon de livraison à contrôler")).toBeNull();
+    expect(badge()).toContain("3");
   });
 
   it("relit le serveur à chaque ouverture (pièce déjà traitée chez un autre poste)", async () => {
@@ -215,6 +222,42 @@ describe("Cloche — notification « sortie acceptée par le chef logistique »"
     // 1 notification de sortie acceptée + les 3 notifications d'information
     // non lues : badge à 4.
     expect(badge()).toContain("4");
+  });
+
+  it("garde les demandes non approuvées dans le badge après lecture des notifications", async () => {
+    const demande: DemandeRecord = {
+      id: 99,
+      documentId: "dem-2026-099",
+      reference: "DEM-2026-099",
+      date: "2026-11-06",
+      lignes: [],
+      priorite: "Normal",
+      statut: "En attente",
+      direction: "DRH",
+      service: "Personnel",
+      demandeur: "Test Demandeur",
+    };
+    const onOpenDemande = vi.fn();
+
+    render(
+      <NotificationBell
+        user={utilisateur("depositaire")}
+        demandesEnAttente={[demande]}
+        onOpenDemande={onOpenDemande}
+      />,
+    );
+
+    await waitFor(() => expect(badge()).toContain("4"));
+    ouvrirPanel();
+    expect(await screen.findByText("Demandes à traiter — 1")).toBeTruthy();
+    expect(screen.getByText("DEM-2026-099")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /Tout marquer comme lu/i }));
+    await waitFor(() => expect(badge()).toContain("1"));
+
+    fireEvent.click(screen.getByText("DEM-2026-099"));
+    expect(onOpenDemande).toHaveBeenCalledWith("dem-2026-099");
+    expect(badge()).toContain("1");
   });
 
   it("un clic ouvre l'espace Distribution (jamais Arrivée Matériel)", async () => {

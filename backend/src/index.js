@@ -217,6 +217,18 @@ const SESSION_USERS_WRITE_ACTIONS = [
   'api::session-role.session-role.deleteUser',
 ];
 
+// Paramètres système (single type) : LECTURE pour tous les profils connectés
+// (l'écran affiche les valeurs en base), ÉCRITURE réservée au rôle « admin ».
+// Le contrôleur re-vérifie le rôle : la permission ne suffit pas à elle seule.
+const PARAMETRES_LECTURE_ACTION = 'api::parametre-systeme.parametre-systeme.find';
+const PARAMETRES_ECRITURE_ACTION = 'api::parametre-systeme.parametre-systeme.update';
+
+// Changement de SON PROPRE mot de passe (route native users-permissions),
+// utilisé par l'écran Paramètres → section Sécurité. Les rôles métier créés
+// par l'application n'ont pas cette permission par défaut : sans elle, la
+// route répond 403 même avec un jeton valide.
+const CHANGE_PASSWORD_ACTION = 'plugin::users-permissions.auth.changePassword';
+
 const DEMAND_ACTIONS = [
   'api::demande.demande.find',
   'api::demande.demande.findOne',
@@ -349,14 +361,10 @@ const ROLES_SORTIE_DISTRIBUTION = ['depositaire', 'magasinier', 'logistique', 'c
 // 0/3 signatures) et consulter les données de référence du formulaire,
 // mais JAMAIS signer ni rejeter (contrôlé aussi dans le contrôleur).
 //
-// La lecture des entrées (`find` / `findOne`) lui est accordée pour qu'il
-// puisse suivre la validation de SES entrées — sans quoi l'écran « Arrivée
-// matériel » (qui recharge l'état au montage) répond 403. Ces routes étant
-// volontairement authentifiées (le sanitizer Content-API ne peuplerait
-// `lignes` / `fournisseur` que si l'utilisateur est résolu), l'absence de
-// permission se traduisait par un 403 pour tout profil Demandeur.
-// L'ISOLATION EST ASSURÉE CÔTÉ CONTRÔLEUR : `entree.find` / `entree.findOne`
-// sont surchargés pour ne renvoyer que les entrées créées par l'utilisateur
+// La lecture des entrées (`find` / `findOne`) lui est accordée pour consulter
+// les réceptions de sa direction. Ces routes restent authentifiées afin que
+// Strapi résolve l'utilisateur et conserve les relations peuplées. Le
+// contrôleur restreint les résultats aux directions du département du profil
 // connecté (voir api/entree/controllers/entree.js).
 // ---------------------------------------------------------------------------
 const DEMANDEUR_ENTREE_ACTIONS = [
@@ -745,6 +753,29 @@ async function ensureAuthSetup(strapi) {
       const cle = `admin:${action}`;
       if (accordees.has(cle)) continue;
       await permQuery.create({ data: { action, role: roles.admin.id } });
+      accordees.add(cle);
+    }
+  }
+
+  // 2quater) Paramètres système : lecture accordée à tous les profils connus,
+  // écriture au seul rôle « admin ». La ligne unique est créée juste après
+  // (ensureParametresSysteme) pour que la lecture ne renvoie jamais 404.
+  for (const role of [...targetRoles, roles.admin].filter(Boolean)) {
+    {
+      const cle = `${role.type}:${CHANGE_PASSWORD_ACTION}`;
+      if (!accordees.has(cle)) {
+        await permQuery.create({ data: { action: CHANGE_PASSWORD_ACTION, role: role.id } });
+        accordees.add(cle);
+      }
+    }
+    const actions =
+      role.type === 'admin'
+        ? [PARAMETRES_LECTURE_ACTION, PARAMETRES_ECRITURE_ACTION]
+        : [PARAMETRES_LECTURE_ACTION];
+    for (const action of actions) {
+      const cle = `${role.type}:${action}`;
+      if (accordees.has(cle)) continue;
+      await permQuery.create({ data: { action, role: role.id } });
       accordees.add(cle);
     }
   }
@@ -1329,6 +1360,44 @@ async function seedMaterials(strapi) {
   strapi.log.info(`[seed-materiels] Terminé : ${count} matériels insérés.`);
 }
 
+/**
+ * Paramètres système : crée la LIGNE UNIQUE si la table est vide.
+ *
+ * La lecture (GET /api/parametre-systeme) doit toujours renvoyer des valeurs
+ * exploitables : sans cette ligne, le frontend retomberait sur ses valeurs
+ * par défaut sans rien persister. Les valeurs par défaut reprennent celles de
+ * l'écran Paramètres (schéma : api::parametre-systeme.parametre-systeme).
+ */
+async function ensureParametresSysteme(strapi) {
+  const query = strapi.db.query('api::parametre-systeme.parametre-systeme');
+  const existant = await query.findOne();
+  if (existant) return;
+  await query.create({
+    data: {
+      password_expiry: 90,
+      session_timeout: 30,
+      two_factor_enabled: false,
+      backup_frequency: 'daily',
+      log_level: 'info',
+      max_file_size: 10,
+      maintenance_mode: false,
+      email_notifications: true,
+      push_notifications: true,
+      sms_notifications: false,
+      alert_threshold: 5,
+      theme: 'auto',
+      language: 'fr',
+      date_format: 'dd/mm/yyyy',
+      timezone: 'Europe/Paris',
+      company_name: 'AssetTrack',
+      company_email: 'admin@company.com',
+      support_email: 'support@company.com',
+      max_users: 100,
+    },
+  });
+  strapi.log.info('[parametres] Paramètres système initialisés.');
+}
+
 module.exports = {
   /**
    * An asynchronous register function that runs before
@@ -1360,6 +1429,11 @@ module.exports = {
       await ensureAuthSetup(strapi);
     } catch (err) {
       strapi.log.error(`[auth] Échec de la configuration d'authentification : ${err.message}`);
+    }
+    try {
+      await ensureParametresSysteme(strapi);
+    } catch (err) {
+      strapi.log.error(`[parametres] Échec de l'initialisation : ${err.message}`);
     }
     try {
       await seedOrganisation(strapi);

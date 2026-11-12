@@ -17,6 +17,7 @@ vi.mock("./api", async (importOriginal) => {
   return {
     ...actual,
     countSortiesPourPreparation: vi.fn(async () => 0),
+    countSortiesASignerDepositaire: vi.fn(async () => 0),
     fetchOrdresPourAlertes: vi.fn(async () => []),
     countSortiesAAutoriser: vi.fn(async () => 0),
     fetchOrdresAAutoriser: vi.fn(async () => []),
@@ -26,6 +27,7 @@ vi.mock("./api", async (importOriginal) => {
 
 const api = await import("./api");
 const compteur = api.countSortiesPourPreparation as unknown as ReturnType<typeof vi.fn>;
+const compteurDepositaire = api.countSortiesASignerDepositaire as unknown as ReturnType<typeof vi.fn>;
 const alertes = api.fetchOrdresPourAlertes as unknown as ReturnType<typeof vi.fn>;
 const compteurA = api.countSortiesAAutoriser as unknown as ReturnType<typeof vi.fn>;
 const alertesA = api.fetchOrdresAAutoriser as unknown as ReturnType<typeof vi.fn>;
@@ -68,6 +70,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   localStorage.clear();
   compteur.mockClear().mockResolvedValue(0);
+  compteurDepositaire.mockClear().mockResolvedValue(0);
   alertes.mockClear().mockResolvedValue([]);
   compteurA.mockClear().mockResolvedValue(0);
   alertesA.mockClear().mockResolvedValue([]);
@@ -78,6 +81,21 @@ afterEach(() => {
 });
 
 describe("Sondage unique + requêtes logistique", () => {
+  it("compte les ordres à signer par le dépositaire dans le sondage partagé", async () => {
+    compteurDepositaire.mockResolvedValue(3);
+    const store = new SortiesActionsStore();
+    const liberer = store.acquire({ depositaire: true });
+    await tic(0);
+
+    expect(compteurDepositaire).toHaveBeenCalledTimes(1);
+    expect(store.getState().totalASignerDepositaire).toBe(3);
+
+    await tic(20000);
+    expect(compteurDepositaire).toHaveBeenCalledTimes(2);
+    liberer();
+    expect(store.getState().totalASignerDepositaire).toBeNull();
+  });
+
   it("A1 : 4 requêtes par tic, un seul intervalle, total serveur affiché", async () => {
     compteurA.mockResolvedValue(4);
     const store = new SortiesActionsStore();

@@ -21,6 +21,8 @@ interface RequestsProps {
   demandeCibleId?: string
   /** Notifie le parent que la demande visée a été prise en compte */
   onDemandeCibleConsumed?: () => void
+  /** Met à jour le compteur des demandes encore à décider par le dépositaire. */
+  onDemandesEnAttenteChange?: (demandes: DemandeRecord[]) => void
   /**
    * Étape 3 : le dépositaire clique sur « Créer l'ordre de sortie » → le
    * parent ouvre la page Distribution (onglet « Ordres de sortie ») avec le
@@ -35,6 +37,7 @@ export function Requests({
   onDetailConsumed,
   demandeCibleId,
   onDemandeCibleConsumed,
+  onDemandesEnAttenteChange,
   onCreerOrdreSortie,
 }: RequestsProps) {
   const [searchTerm, setSearchTerm] = useState("")
@@ -80,6 +83,8 @@ export function Requests({
         user={user}
         detailRequestId={detailRequestId}
         onDetailConsumed={onDetailConsumed}
+        demandeCibleId={demandeCibleId}
+        onDemandeCibleConsumed={onDemandeCibleConsumed}
       />
     )
   }
@@ -97,6 +102,7 @@ export function Requests({
         user={user}
         demandeCibleId={demandeCibleId}
         onDemandeCibleConsumed={onDemandeCibleConsumed}
+        onDemandesEnAttenteChange={onDemandesEnAttenteChange}
         onCreerOrdreSortie={
           user?.role === "depositaire" ? onCreerOrdreSortie : undefined
         }

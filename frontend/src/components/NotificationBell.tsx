@@ -18,6 +18,8 @@ import {
 import { User } from "../App";
 import {
   AppNotification,
+  dismissNotification,
+  getDismissedNotificationIds,
   getNotifications,
   getUnreadNotifications,
   markAllNotificationsRead,
@@ -31,6 +33,7 @@ import {
 } from "../lib/notificationEtapes";
 import { sortiesActionsStore } from "../lib/sortiesActionsStore";
 import type { AlerteSorties } from "../lib/sortieAlertes";
+import type { DemandeRecord } from "../lib/demandes";
 import { AppRole, ROLES_CONFIG } from "../types/roles";
 
 function notifIcon(type: AppNotification["type"]) {
@@ -138,6 +141,10 @@ interface NotificationBellProps {
   onOpenSortie?: (sortieId?: string | number) => void;
   /** Ouvre l'espace Demandes sur la demande visée par une notification. */
   onOpenDemande?: (demandeDocumentId: string) => void;
+  /** Ouvre la rubrique Transferts depuis une notification de transfert. */
+  onOpenTransfert?: () => void;
+  /** Demandes du dépositaire qui attendent encore une décision serveur. */
+  demandesEnAttente?: DemandeRecord[];
 }
 
 /**
@@ -163,6 +170,8 @@ export function NotificationBell({
   onOpenEntree,
   onOpenSortie,
   onOpenDemande,
+  onOpenTransfert,
+  demandesEnAttente = [],
 }: NotificationBellProps) {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<AppNotification[]>([]);
@@ -172,6 +181,7 @@ export function NotificationBell({
   const [etapesValidation, setEtapesValidation] = useState<NotificationEtape[]>(
     []
   );
+  const [dismissedIds, setDismissedIds] = useState<string[]>([]);
   const [chargementEtapes, setChargementEtapes] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -185,6 +195,7 @@ export function NotificationBell({
   const refresh = () => {
     setItems(getNotifications(user));
     setUnread(getUnreadNotifications(user));
+    setDismissedIds(getDismissedNotificationIds());
   };
 
   /** Recharge les pièces en circulation et en dérive les actions du rôle. */
@@ -280,7 +291,13 @@ export function NotificationBell({
   // attendre la prochaine ouverture de la cloche.
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      if (!event.key || event.key === "appNotifications") refresh();
+      if (
+        !event.key ||
+        event.key === "appNotifications" ||
+        event.key === "comptamatiere.notifs.dismissed"
+      ) {
+        refresh();
+      }
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
@@ -300,6 +317,7 @@ export function NotificationBell({
    */
   const handleOpenItem = (item: AppNotification) => {
     markNotificationRead(item.id);
+    dismissNotification(item.id);
     refresh();
     // Une notification de préparation (sortieDocumentId) ouvre directement
     // l'ordre de sortie dans l'espace Distribution ; sinon, une notification
@@ -310,6 +328,9 @@ export function NotificationBell({
     } else if (item.demandeDocumentId && onOpenDemande) {
       setOpen(false);
       onOpenDemande(item.demandeDocumentId);
+    } else if (item.type === "transfert" && onOpenTransfert) {
+      setOpen(false);
+      onOpenTransfert();
     }
   };
 
@@ -319,6 +340,8 @@ export function NotificationBell({
   };
 
   const handleOpenEtape = (etape: NotificationEtape) => {
+    dismissNotification(etape.id);
+    setDismissedIds((ids) => (ids.includes(etape.id) ? ids : [...ids, etape.id]));
     setOpen(false);
     // For entrée notifications (circuit Arrivée Matériel), open the entrée detail
     if (onOpenEntree) onOpenEntree(etape.entreeId);
@@ -327,20 +350,51 @@ export function NotificationBell({
   /** Ouvre l'espace Distribution pour les notifications de préparation des sorties
    *  (magasinier : signature 1, logistique : autorisation). */
   const handleOpenSortieEtape = (etape: NotificationEtape) => {
+    dismissNotification(etape.id);
+    setDismissedIds((ids) => (ids.includes(etape.id) ? ids : [...ids, etape.id]));
     setOpen(false);
     if (onOpenSortie) onOpenSortie(etape.entreeId);
   };
 
   /** Notification « sortie acceptée » du dépositaire : ouvre l'espace
    *  Distribution (jamais l'écran Arrivée Matériel, qui attend une entrée). */
-  const handleOpenValidation = () => {
+  const handleOpenValidation = (etape: NotificationEtape) => {
+    dismissNotification(etape.id);
+    setDismissedIds((ids) => (ids.includes(etape.id) ? ids : [...ids, etape.id]));
     setOpen(false);
     if (onOpenSortie) onOpenSortie();
   };
 
-  const nbNonLues = unread.length;
+  const demandeIdsEnAttente = new Set(
+    demandesEnAttente
+      .map((demande) => demande.documentId)
+      .filter((documentId): documentId is string => !!documentId)
+  );
+  const notificationsInformation = items.filter(
+    (item) =>
+      !dismissedIds.includes(item.id) &&
+      (!item.demandeDocumentId ||
+        !demandeIdsEnAttente.has(item.demandeDocumentId))
+  );
+  const nbNonLues = unread.filter(
+    (item) =>
+      !dismissedIds.includes(item.id) &&
+      (!item.demandeDocumentId ||
+        !demandeIdsEnAttente.has(item.demandeDocumentId))
+  ).length;
+  const etapesVisibles = etapes.filter((item) => !dismissedIds.includes(item.id));
+  const etapesSortieVisibles = etapesSortie.filter(
+    (item) => !dismissedIds.includes(item.id)
+  );
+  const etapesValidationVisibles = etapesValidation.filter(
+    (item) => !dismissedIds.includes(item.id)
+  );
   const total =
-    nbNonLues + etapes.length + etapesSortie.length + etapesValidation.length;
+    nbNonLues +
+    demandesEnAttente.length +
+    etapesVisibles.length +
+    etapesSortieVisibles.length +
+    etapesValidationVisibles.length;
   // Rôle hors nomenclature métier (ex. « admin », « staff ») : pas de libellé
   // dans ROLES_CONFIG, on n'affiche simplement pas de bandeau contextualisé.
   const roleLabel = role ? (ROLES_CONFIG[role]?.label ?? "") : "";
@@ -386,12 +440,12 @@ export function NotificationBell({
 
           <div className="max-h-96 overflow-y-auto">
             {/* ── 1) Actions en attente du rôle (circuit Arrivée Matériel) ── */}
-            {aDesEtapes && etapes.length > 0 && (
+            {aDesEtapes && etapesVisibles.length > 0 && (
               <>
                 <p className="cm-eyebrow px-4 pt-3 pb-1">
                   En attente — {roleLabel}
                 </p>
-                {etapes.map((n) => {
+                {etapesVisibles.map((n) => {
                   const Icon = etapeIcon(n.type);
                   const ouvrable = !!onOpenEntree;
                   return (
@@ -433,12 +487,12 @@ export function NotificationBell({
             )}
 
             {/* ── 1.bis) Actions en attente du rôle (circuit de préparation des sorties) ── */}
-            {(aDesEtapesSortie || aDesAutorisations) && etapesSortie.length > 0 && (
+            {(aDesEtapesSortie || aDesAutorisations) && etapesSortieVisibles.length > 0 && (
               <>
                 <p className="cm-eyebrow px-4 pt-3 pb-1">
                   En attente — {roleLabel}
                 </p>
-                {etapesSortie.map((n) => {
+                {etapesSortieVisibles.map((n) => {
                   const Icon = etapeIcon(n.type);
                   const ouvrable = !!onOpenSortie;
                   return (
@@ -482,18 +536,18 @@ export function NotificationBell({
             {/* ── 1.ter) Dépositaire : sorties ACCEPTÉES par le chef logistique
                  (3ᵉ signature) — notification dérivée du serveur, visible tant
                  que la remise n'est pas enregistrée. ── */}
-            {role === "depositaire" && etapesValidation.length > 0 && (
+            {role === "depositaire" && etapesValidationVisibles.length > 0 && (
               <>
                 <p className="cm-eyebrow px-4 pt-3 pb-1">
                   En attente — {roleLabel}
                 </p>
-                {etapesValidation.map((n) => {
+                {etapesValidationVisibles.map((n) => {
                   const Icon = etapeIcon(n.type);
                   const ouvrable = !!onOpenSortie;
                   return (
                     <button
                       key={n.id}
-                      onClick={() => handleOpenValidation()}
+                      onClick={() => handleOpenValidation(n)}
                       disabled={!ouvrable}
                       title={ouvrable ? "Ouvrir l'espace Distribution" : undefined}
                       className={`w-full flex items-start gap-3 px-4 py-3 text-left transition-colors ${
@@ -528,16 +582,61 @@ export function NotificationBell({
               </>
             )}
 
+            {/* Demandes à décider : état dérivé du serveur, persistant même
+                après qu'une notification d'information a été marquée comme lue. */}
+            {role === "depositaire" && demandesEnAttente.length > 0 && (
+              <>
+                <p className="cm-eyebrow px-4 pt-3 pb-1">
+                  Demandes à traiter — {demandesEnAttente.length}
+                </p>
+                {demandesEnAttente.map((demande) => {
+                  const ouvrable =
+                    !!demande.documentId && !!onOpenDemande;
+                  return (
+                    <button
+                      key={demande.documentId || demande.reference}
+                      onClick={() => {
+                        if (!demande.documentId || !onOpenDemande) return;
+                        setOpen(false);
+                        onOpenDemande(demande.documentId);
+                      }}
+                      disabled={!ouvrable}
+                      title={ouvrable ? "Ouvrir cette demande" : undefined}
+                      className={`w-full flex items-start gap-3 px-4 py-3 text-left transition-colors ${
+                        ouvrable ? "hover:bg-accent/40 cursor-pointer" : ""
+                      }`}
+                    >
+                      <span className="mt-0.5 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-blue-100 text-blue-600 dark:bg-blue-900/40 dark:text-blue-400">
+                        <ClipboardPlus className="h-4 w-4" />
+                      </span>
+                      <span className="flex-1 min-w-0">
+                        <span className="block text-sm font-medium leading-snug text-card-foreground">
+                          {demande.reference}
+                        </span>
+                        <span className="block text-xs text-muted-foreground mt-0.5">
+                          {demande.demandeur} — en attente de décision
+                        </span>
+                      </span>
+                      {ouvrable && (
+                        <ChevronRight className="mt-1.5 h-4 w-4 flex-shrink-0 text-muted-foreground" />
+                      )}
+                    </button>
+                  );
+                })}
+                <div className="h-px bg-border" />
+              </>
+            )}
+
             {/* ── 2) Notifications d'information (flux historique) ── */}
             <p className="cm-eyebrow px-4 pt-3 pb-1">
               Informations
             </p>
-            {items.length === 0 ? (
+            {notificationsInformation.length === 0 ? (
               <div className="px-4 pb-6 pt-2 text-center text-sm text-muted-foreground">
                 Aucune notification pour le moment.
               </div>
             ) : (
-              items.map((item) => {
+              notificationsInformation.map((item) => {
                 const Icon = notifIcon(item.type);
                 const isUnread = unread.some((n) => n.id === item.id);
                 // Une notification rattachée à une demande OU à une sortie est
@@ -545,7 +644,8 @@ export function NotificationBell({
                 // de sortie dans l'espace Distribution.
                 const ouvrable =
                   (!!item.demandeDocumentId && !!onOpenDemande) ||
-                  (!!item.sortieDocumentId && !!onOpenSortie);
+                  (!!item.sortieDocumentId && !!onOpenSortie) ||
+                  (item.type === "transfert" && !!onOpenTransfert);
                 return (
                   <button
                     key={item.id}
@@ -566,8 +666,15 @@ export function NotificationBell({
                     </span>
                     <span className="flex-1 min-w-0">
                       <span className="block text-sm text-card-foreground">
-                        {item.message}
+                        {item.title || item.message}
                       </span>
+                      {(item.body || item.direction) && (
+                        <span className="block text-xs text-muted-foreground mt-0.5">
+                          {item.body}
+                          {item.body && item.direction ? " · " : ""}
+                          {item.direction ? `Direction : ${item.direction}` : ""}
+                        </span>
+                      )}
                       <span className="block text-xs text-muted-foreground mt-0.5">
                         {new Date(item.date).toLocaleDateString("fr-FR")}
                       </span>

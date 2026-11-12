@@ -20,7 +20,6 @@ import { AllEquipmentModal } from "./AllEquipmentModal";
 import { EquipmentActions } from "./EquipmentActions";
 import { User as UserType } from "../App";
 import { JournalEntry } from "../types/accounting";
-import { splitDepartement } from "../lib/movements";
 import {
   MaterialOption,
   uploadPhotosMateriel,
@@ -37,6 +36,10 @@ interface EquipmentItem {
   category: string;
   status: "Disponible" | "Attribué" | "Maintenance" | "Retiré";
   department: string;
+  /** Direction de rattachement (relation `direction` de la fiche matériel). */
+  direction?: string;
+  /** Service de rattachement (relation `service` de la fiche matériel). */
+  service?: string;
   assignedTo?: string;
   purchaseDate: string;
   value: number;
@@ -247,6 +250,11 @@ function materielVersEquipmentItem(m: MaterialOption): EquipmentItem {
   // sur la photo de la LIGNE d'entrée rattachée à la fiche (relation
   // `materiel`), sinon icône neutre — jamais d'image Unsplash inventée.
   const photo = m.photos?.[0] || m.photoDeLigne || undefined;
+  // Rattachement organisationnel lu depuis la base (relations direction /
+  // service de la fiche matériel). `department` reste renseigné pour les
+  // écrans qui affichent une seule ligne d'organisation (direction).
+  const direction = m.direction || "—";
+  const service = m.service || "—";
   return {
     id: m.documentId, // identifiant stable côté serveur (documentId)
     serverId: m.id,
@@ -254,7 +262,9 @@ function materielVersEquipmentItem(m: MaterialOption): EquipmentItem {
     serialNumber: m.numeroSerie || m.nomenclature || m.documentId,
     category: m.categorie || "Non classé",
     status: statutServeurVersAffiche(m.statut),
-    department: "—",
+    department: direction,
+    direction,
+    service,
     purchaseDate: dateAchatAffichee(m),
     value: m.valeurUnitaire ?? 0,
     photo,
@@ -265,7 +275,7 @@ function materielVersEquipmentItem(m: MaterialOption): EquipmentItem {
     notes: "—",
     numeroNomenclature: m.nomenclature,
     quantity: m.quantiteStock ?? 0, // le STOCK RÉEL piloté par appliquerImpactStock
-    location: "—",
+    location: m.localisation || "—",
   };
 }
 
@@ -300,6 +310,7 @@ export function Equipment({ user }: { user?: UserType }) {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("Tous");
   const [categoryFilter, setCategoryFilter] = useState("Toutes");
+  const [pageEquipement, setPageEquipement] = useState(1);
   const [showAddModal, setShowAddModal] = useState(false);
   const [selectedItem, setSelectedItem] = useState<EquipmentItem | null>(null);
   const [showSuccessMessage, setShowSuccessMessage] = useState(false);
@@ -330,6 +341,7 @@ export function Equipment({ user }: { user?: UserType }) {
   const isDemandeur = user?.role === "demandeur";
 
   const filteredEquipment = equipment.filter((item) => {
+    if (item.status !== "Retir�" && !(Number(item.quantity) > 0)) return false;
     const matchesSearch =
       item.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       item.serialNumber.toLowerCase().includes(searchTerm.toLowerCase());
@@ -339,6 +351,21 @@ export function Equipment({ user }: { user?: UserType }) {
       categoryFilter === "Toutes" || item.category === categoryFilter;
     return matchesSearch && matchesStatus && matchesCategory;
   });
+
+  // Réinitialise la page courante dès que les filtres changent.
+  useEffect(() => {
+    setPageEquipement(1);
+  }, [searchTerm, statusFilter, categoryFilter]);
+
+  const TAILLE_PAGE_EQUIPEMENT = 5;
+  const nbPagesEquipement = Math.max(
+    1,
+    Math.ceil(filteredEquipment.length / TAILLE_PAGE_EQUIPEMENT)
+  );
+  const equipementsPage = filteredEquipment.slice(
+    (pageEquipement - 1) * TAILLE_PAGE_EQUIPEMENT,
+    pageEquipement * TAILLE_PAGE_EQUIPEMENT
+  );
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -715,7 +742,7 @@ export function Equipment({ user }: { user?: UserType }) {
         {/* Mobile Card View */}
         {!isLoading && !isInitialError && (
         <div className="block lg:hidden p-4 space-y-4">
-          {filteredEquipment.map((item) => (
+          {equipementsPage.map((item) => (
             <div
               key={item.id}
               className="border border-border rounded-lg p-4 space-y-3 hover:bg-muted/20 transition-colors"
@@ -820,9 +847,6 @@ export function Equipment({ user }: { user?: UserType }) {
                     <th className="text-left py-3 px-4 text-sm text-muted-foreground">Catégorie</th>
                     <th className="text-left py-3 px-4 text-sm text-muted-foreground">État</th>
                     <th className="text-left py-3 px-4 text-sm text-muted-foreground">Quantité disponible</th>
-                    <th className="text-left py-3 px-4 text-sm text-muted-foreground">Direction</th>
-                    <th className="text-left py-3 px-4 text-sm text-muted-foreground">Service</th>
-                    <th className="text-left py-3 px-4 text-sm text-muted-foreground">Localisation</th>
                     <th className="text-left py-3 px-4 text-sm text-muted-foreground">Statut</th>
                     <th className="text-left py-3 px-4 text-sm text-muted-foreground">Actions</th>
                   </tr>
@@ -830,13 +854,14 @@ export function Equipment({ user }: { user?: UserType }) {
                 <tbody>
                   {filteredEquipment.length === 0 ? (
                     <tr>
-                      <td colSpan={10} className="py-10 text-center text-sm text-muted-foreground">
+                      <td colSpan={7} className="py-10 text-center text-sm text-muted-foreground">
                         Aucun équipement ne correspond aux critères.
                       </td>
                     </tr>
                   ) : (
-                    filteredEquipment.map((item) => {
-                      const { direction, service } = splitDepartement(item.department);
+                    equipementsPage.map((item) => {
+                      const direction = item.direction || "—";
+                      const service = item.service || "—";
                       const badge = getStatutDemandeur(item.status);
                       return (
                         <tr
@@ -870,15 +895,6 @@ export function Equipment({ user }: { user?: UserType }) {
                                 </span>
                               )}
                             </div>
-                          </td>
-                          <td className="py-3 px-4 text-sm text-card-foreground">
-                            {direction || "—"}
-                          </td>
-                          <td className="py-3 px-4 text-sm text-card-foreground max-w-[160px] truncate">
-                            {service || "—"}
-                          </td>
-                          <td className="py-3 px-4 text-sm text-card-foreground max-w-[180px] truncate">
-                            {item.location || "—"}
                           </td>
                           <td className="py-3 px-4">
                             <span
@@ -943,9 +959,6 @@ export function Equipment({ user }: { user?: UserType }) {
                     Quantité en stock
                   </th>
                   <th className="text-left py-3 px-4 text-sm text-muted-foreground">
-                    Direction
-                  </th>
-                  <th className="text-left py-3 px-4 text-sm text-muted-foreground">
                     Assigné à
                   </th>
                   <th className="text-left py-3 px-4 text-sm text-muted-foreground">
@@ -957,7 +970,7 @@ export function Equipment({ user }: { user?: UserType }) {
                 </tr>
               </thead>
               <tbody>
-                {filteredEquipment.map((item) => (
+                {equipementsPage.map((item) => (
                   <tr
                     key={item.id}
                     className="border-b border-border last:border-b-0 hover:bg-muted/30 transition-colors"
@@ -1020,9 +1033,6 @@ export function Equipment({ user }: { user?: UserType }) {
                       </div>
                     </td>
                     <td className="py-3 px-4 text-sm text-card-foreground">
-                      {item.department || "—"}
-                    </td>
-                    <td className="py-3 px-4 text-sm text-card-foreground">
                       {item.assignedTo || "—"}
                     </td>
                     <td className="py-3 px-4 text-sm text-card-foreground">
@@ -1048,6 +1058,32 @@ export function Equipment({ user }: { user?: UserType }) {
             </table>
           </div>
         </div>
+        )}
+
+        {!isLoading && !isInitialError && filteredEquipment.length > TAILLE_PAGE_EQUIPEMENT && (
+          <div className="flex items-center justify-center gap-2 p-4 border-t border-border">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={pageEquipement <= 1}
+              onClick={() => setPageEquipement((p) => Math.max(1, p - 1))}
+            >
+              Précédent
+            </Button>
+            <span className="text-sm text-muted-foreground">
+              Page {pageEquipement} / {nbPagesEquipement}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={pageEquipement >= nbPagesEquipement}
+              onClick={() =>
+                setPageEquipement((p) => Math.min(nbPagesEquipement, p + 1))
+              }
+            >
+              Suivant
+            </Button>
+          </div>
         )}
 
         {!isLoading && !isInitialError && filteredEquipment.length === 0 && (

@@ -58,7 +58,7 @@ const SORTIES_SEED = [
   { document_id: 's_se_drh', reference: 'SOR-2026-001', statut: 'sortie_effectuee', direction: { documentId: 'd_drh' } },
   { document_id: 's_ep_drh', reference: 'SOR-2026-002', statut: 'en_preparation', direction: { documentId: 'd_drh' } },
   { document_id: 's_se_dlog', reference: 'SOR-2026-003', statut: 'sortie_effectuee', direction: { documentId: 'd_dlog' } },
-  { document_id: 's_va_drh', reference: 'SOR-2026-004', statut: 'validee', direction: { documentId: 'd_drh' } },
+  { document_id: 's_va_drh', reference: 'SOR-2026-004', statut: 'validee', magasinier_signed: true, depositaire_signed: true, logistique_signed: true, stock_impacte: true, direction: { documentId: 'd_drh' } },
   { document_id: 's_an_drh', reference: 'SOR-2026-005', statut: 'annulee', direction: { documentId: 'd_drh' } },
 ];
 
@@ -308,6 +308,53 @@ test('Test 1bis — Création autorisée : depositaire valide, sortie sortie_eff
   assert.strictEqual(resultat.data.documentId, 'doc-recep-1', 'réception créée');
 });
 
+test('Création autorisée pour une sortie validée avec les trois signatures et le stock débité', async () => {
+  reinitialiser();
+
+  const demandeur = UTILISATEURS.find((u) => u.roleType === 'demandeur');
+  const ctx = contexteAppel(
+    {
+      sortieId: 's_va_drh',
+      date_reception: '2026-10-25T10:00:00.000Z',
+      statut: 'conforme',
+      quantite_prevue: 10,
+      quantite_recue: 8,
+      utilisateur: demandeur.username,
+    },
+    demandeur
+  );
+
+  await controleur.create(ctx);
+
+  assert.strictEqual(appelsSuper.create, 1);
+  assert.strictEqual(ctx.status, 201);
+});
+
+test('Création refusée pour une sortie validée sans ses trois signatures', async () => {
+  reinitialiser();
+  const sortie = TABLES['api::sortie.sortie'].find((s) => s.document_id === 's_va_drh');
+  sortie.logistique_signed = false;
+
+  const demandeur = UTILISATEURS.find((u) => u.roleType === 'demandeur');
+  const ctx = contexteAppel(
+    {
+      sortieId: 's_va_drh',
+      date_reception: '2026-10-25T10:00:00.000Z',
+      statut: 'conforme',
+      quantite_prevue: 10,
+      quantite_recue: 8,
+      utilisateur: demandeur.username,
+    },
+    demandeur
+  );
+
+  const resultat = await controleur.create(ctx);
+
+  assert.strictEqual(ctx.status, 400);
+  assert.match(resultat.error.message, /trois signatures/);
+  assert.strictEqual(appelsSuper.create, 0);
+});
+
 test('Test 2 — Absence d\'authentification', async () => {
   reinitialiser();
 
@@ -401,7 +448,7 @@ test('Test 5 — Statut de sortie incorrect (en_preparation)', async () => {
   const resultat = await controleur.create(ctx);
 
   assert.strictEqual(ctx.status, 400, '400 attendu pour statut incorrect');
-  assert.match(resultat.error.message, /effectuée/);
+  assert.match(resultat.error.message, /validée par les trois signatures/);
   assert.strictEqual(appelsSuper.create, 0, 'super.create ne doit pas être appelé');
 });
 

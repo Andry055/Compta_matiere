@@ -12,6 +12,8 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Clock,
+  FileDown,
+  FileSpreadsheet,
   FileText,
   Info,
   Loader2,
@@ -27,11 +29,17 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import {
+  genererExcelPvReception,
+  genererPdfPvReception,
+  modelePvReception,
+} from "../lib/pvReceptionDocuments";
 import { User } from "../App";
 import { useCallback } from "react";
 import {
   creerEntree,
   creerMateriel,
+  fetchEntreeParId,
   fetchEntreesDetail,
   fetchMaterials,
   signerEntree,
@@ -74,6 +82,11 @@ import {
 } from "../lib/notificationEtapes";
 import type { EntreeLigne, EntreeRecord } from "../lib/movements";
 import { getOrdreEntreeDocument } from "../lib/movements";
+import {
+  construireOrdreEntree,
+  genererExcelOrdreEntree,
+  genererPdfOrdreEntree,
+} from "../lib/ordreDocument";
 import { Message } from "./ui/message";
 import { cn } from "../lib/utils";
 
@@ -2220,13 +2233,69 @@ export function Step4PVReception({
     window.print();
   };
 
+  // Exports du PV : mêmes données que le document affiché (articles contrôlés
+  // + signataires réels renvoyés par le serveur).
+  const [exportPvEnCours, setExportPvEnCours] = useState<"excel" | null>(null);
+
+  const construireModelePv = () =>
+    modelePvReception(data, {
+      entree: entreeServeur,
+      magasinierName,
+      depositaireName,
+      logistiqueName,
+    });
+
+  const exporterPvPdf = () => {
+    try {
+      genererPdfPvReception(construireModelePv());
+      toast.success("PV de réception exporté en PDF");
+    } catch {
+      toast.error("Impossible de générer le PV en PDF");
+    }
+  };
+
+  const exporterPvExcel = async () => {
+    setExportPvEnCours("excel");
+    try {
+      await genererExcelPvReception(construireModelePv());
+      toast.success("PV de réception exporté en Excel");
+    } catch {
+      toast.error("Impossible de générer le PV en Excel");
+    } finally {
+      setExportPvEnCours(null);
+    }
+  };
+
   return (
     <div className="space-y-6">
-      {/* Print button — hidden when printing */}
-      <div className="print-hidden flex justify-end">
+      {/* Actions documentaires — masquées à l'impression */}
+      <div className="print-hidden flex flex-wrap justify-end gap-2">
         <Button onClick={handlePrint} size="lg" className="gap-2">
           <Printer className="h-4 w-4" />
           Imprimer le PV
+        </Button>
+        <Button
+          onClick={exporterPvPdf}
+          size="lg"
+          variant="outline"
+          className="gap-2"
+        >
+          <FileText className="h-4 w-4" />
+          Export PDF
+        </Button>
+        <Button
+          onClick={() => void exporterPvExcel()}
+          size="lg"
+          variant="outline"
+          disabled={exportPvEnCours === "excel"}
+          className="gap-2"
+        >
+          <FileSpreadsheet
+            className={`h-4 w-4 ${
+              exportPvEnCours === "excel" ? "animate-pulse" : ""
+            }`}
+          />
+          Export Excel
         </Button>
       </div>
 
@@ -3358,6 +3427,18 @@ export function ListeEntreesTraitees({
     );
   }
 
+  // Tri par nomenclature CROISSANTE (03, 05, 10…), les pièces sans
+  // nomenclature (« — ») en fin de liste ; à code égal, la plus récente d'abord.
+  const trieesParNomenclature = [...entrees].sort((a, b) => {
+    const na = nomenclatureDesLignes(a.lignes ?? []);
+    const nb = nomenclatureDesLignes(b.lignes ?? []);
+    if (na === "—" && nb !== "—") return 1;
+    if (nb === "—" && na !== "—") return -1;
+    const comparaison = na.localeCompare(nb, "fr", { numeric: true });
+    if (comparaison !== 0) return comparaison;
+    return new Date(b.dateEntree).getTime() - new Date(a.dateEntree).getTime();
+  });
+
   return (
     <Card className="print-hidden">
       <CardHeader className="py-4">
@@ -3367,6 +3448,7 @@ export function ListeEntreesTraitees({
         </CardTitle>
         <CardDescription>
           Consultation seule : aucune action n'est possible sur ces entrées.
+          Liste triée par nomenclature croissante.
         </CardDescription>
       </CardHeader>
       <CardContent className="p-0">
@@ -3385,7 +3467,7 @@ export function ListeEntreesTraitees({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {entrees.map((e) => {
+            {trieesParNomenclature.map((e) => {
               const lignes = e.lignes ?? [];
               const reserves = lignes.filter(
                 (l) => l.conforme === false || l.etat === "defaillant"
@@ -3450,7 +3532,8 @@ export function ListeEntreesTraitees({
 }
 
 /** Détail d'une entrée déjà traitée : lignes constatées + chaîne de
- *  signatures. Strictement informatif (aucun bouton d'action). */
+ *  signatures. Consultation seule : le seul export proposé est le PDF de la
+ *  fiche (aucune signature ni modification possible). */
 export function DetailEntreeTraitee({
   entree,
   onRetour,
@@ -3460,12 +3543,98 @@ export function DetailEntreeTraitee({
 }) {
   const lignes = entree.lignes ?? [];
   const total = lignes.reduce((s, l) => s + l.quantite, 0);
+  const [exportEnCours, setExportEnCours] = useState<
+    "pdf" | "apercu" | "excel" | null
+  >(null);
+
+  /** Relecture depuis Strapi : le document reflète la base, jamais une copie
+   *  de liste qui pourrait dater d'avant une signature ou une correction. */
+  const chargerEntreeFraiche = () =>
+    fetchEntreeParId(entree.id).catch(() => entree);
+
+  const exporterPdf = async (action: "download" | "preview") => {
+    setExportEnCours(action === "preview" ? "apercu" : "pdf");
+    try {
+      await genererPdfOrdreEntree(
+        construireOrdreEntree(await chargerEntreeFraiche()),
+        action
+      );
+      if (action === "download") {
+        toast.success("Fiche d'entrée exportée en PDF");
+      }
+    } catch {
+      toast.error("Impossible de générer le PDF de cette entrée");
+    } finally {
+      setExportEnCours(null);
+    }
+  };
+
+  const exporterExcel = async () => {
+    setExportEnCours("excel");
+    try {
+      await genererExcelOrdreEntree(
+        construireOrdreEntree(await chargerEntreeFraiche())
+      );
+      toast.success("Fiche d'entrée exportée en Excel");
+    } catch {
+      toast.error("Impossible de générer l'Excel de cette entrée");
+    } finally {
+      setExportEnCours(null);
+    }
+  };
+
   return (
     <div className="space-y-4">
-      <Button variant="outline" size="sm" onClick={onRetour} className="gap-1.5">
-        <ArrowLeft className="h-3.5 w-3.5" />
-        Retour à la liste
-      </Button>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Button variant="outline" size="sm" onClick={onRetour} className="gap-1.5">
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Retour à la liste
+        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            onClick={() => void exporterPdf("download")}
+            disabled={exportEnCours !== null}
+            className="gap-1.5"
+            title="Télécharger la fiche de cette entrée en PDF"
+          >
+            {exportEnCours === "pdf" ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <FileDown className="h-3.5 w-3.5" />
+            )}
+            PDF
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void exporterPdf("preview")}
+            disabled={exportEnCours !== null}
+            className="gap-1.5"
+            title="Afficher la fiche de cette entrée dans un nouvel onglet"
+          >
+            {exportEnCours === "apercu" && (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            )}
+            Voir PDF
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void exporterExcel()}
+            disabled={exportEnCours !== null}
+            className="gap-1.5"
+            title="Télécharger la fiche de cette entrée en Excel"
+          >
+            {exportEnCours === "excel" ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <FileSpreadsheet className="h-3.5 w-3.5" />
+            )}
+            Excel
+          </Button>
+        </div>
+      </div>
 
       <Card>
         <CardHeader className="py-4">
@@ -3587,9 +3756,9 @@ export type PieceEnAttente = {
  *  chaque ligne ouvre le détail complet de l'entrée via DetailEntreeTraitee,
  *  le composant déjà utilisé par l'onglet « Articles traités » — aucune
  *  logique d'affichage n'est dupliquée. La vue reste STRICTEMENT en lecture
- *  seule : DetailEntreeTraitee n'expose aucun bouton d'action (le seul bouton,
- *  « Retour à la liste », ne fait que refermer la fiche) et cette liste ne
- *  déclenche ni signature ni modification.
+ *  seule : DetailEntreeTraitee n'expose aucune action de signature (seuls
+ *  « Retour à la liste » et l'export PDF de la fiche sont proposés) et cette
+ *  liste ne déclenche ni signature ni modification.
  *
  *  L'entrée affichée est celle de `entrees` (dernière lecture serveur) : on ne
  *  stocke pas de copie dans l'état `piecesEnAttente`, seul `id` est conservé. */
@@ -3778,6 +3947,8 @@ export function MaterialEntry({
   // chaque clic sur une notification.
   const entreeCibleRef = useRef<string | number | null>(entreeCibleId);
   entreeCibleRef.current = entreeCibleId;
+  const cibleRechargeeRef = useRef<string | number | null>(null);
+  const cibleOuverteRef = useRef<string | number | null>(null);
   // Miroir du callback de consommation : chargerEtatServeur ne doit pas être
   // recréé quand le parent passe une fonction inline (le rechargement au
   // montage dépend de son identité).
@@ -3862,6 +4033,7 @@ export function MaterialEntry({
             setCurrentStep(stepDepuisEntree(demandee));
             setHydratation({ etat: "pret" });
             entreeCibleRef.current = null;
+            cibleOuverteRef.current = cibleDemandee;
             onCibleConsumedRef.current?.();
             return;
           }
@@ -4248,17 +4420,29 @@ export function MaterialEntry({
   // immédiatement sélectionnée depuis la liste déjà chargée ; si elle ne l'est
   // pas encore, le chargement serveur en cours s'en chargera.
   useEffect(() => {
-    if (entreeCibleId == null) return;
+    if (entreeCibleId == null) {
+      cibleRechargeeRef.current = null;
+      cibleOuverteRef.current = null;
+      return;
+    }
     const dejaChargee = (entreesChargees ?? []).find(
       (e) => String(e.id) === String(entreeCibleId)
     );
     if (dejaChargee) {
+      if (cibleOuverteRef.current === entreeCibleId) return;
+      cibleOuverteRef.current = entreeCibleId;
       handleSelectionnerEntree(dejaChargee);
       entreeCibleRef.current = null;
       onEntreeCibleConsumed?.();
+    } else if (cibleRechargeeRef.current !== entreeCibleId) {
+      // Si Arrivée Matériel est déjà affichée, la liste locale peut être
+      // périmée ou pas encore chargée. Relire le serveur permet d'ouvrir la
+      // cible sans exiger que le magasinier quitte puis revienne à la page.
+      cibleRechargeeRef.current = entreeCibleId;
+      void chargerEtatServeur();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entreeCibleId]);
+  }, [entreeCibleId, entreesChargees]);
 
   // Case de certification logistique : la cocher est une saisie locale (la
   // signature n'est posée qu'au clic « Certifier ») — elle protège donc aussi

@@ -125,15 +125,17 @@ export function DepositaireOrdreSortie({
       });
     } catch (err: any) {
       setIsLoading(false);
-      if (err.response?.status === 403) {
-        setError("Vous n'avez pas la permission de signer cette sortie");
-      } else if (err.response?.status === 409) {
-        setError("Cette sortie ne peut pas être signée");
-      } else {
-        setError("Erreur lors de la signature de la sortie");
-      }
+      const message =
+        err.response?.data?.error?.message ||
+        (err.response?.status === 403
+          ? "Vous n'avez pas la permission de signer cette sortie"
+          : err.response?.status === 409
+            ? "Conflit lors de la signature. L'ordre a peut-être déjà été signé ou le stock est insuffisant."
+            : "Erreur lors de la signature de la sortie");
+      setError(message);
+      onError(message);
       toast.error("Erreur", {
-        description: err.response?.data?.error?.message || err.message || "Erreur inconnue"
+        description: message || err.message || "Erreur inconnue"
       });
     }
   };

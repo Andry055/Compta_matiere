@@ -8,6 +8,13 @@ import { AuthGuard } from "./components/AuthGuard"
 import { AppRole, DemandeurLevel } from "./types/roles"
 import { connectSSE, disconnectSSE, onSSEEvent } from "./lib/sseNotifications"
 import { pushRealtimeNotification } from "./lib/notifications"
+import { fetchParametres } from "./lib/parametres"
+import {
+  appliquerTheme,
+  initialiserTheme,
+  themeDepuisValeurApi,
+  themeLocal,
+} from "./lib/theme"
 import { toast } from "sonner"
 
 export type UserRole = AppRole | 'admin' | 'staff' | null
@@ -32,6 +39,32 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
   const [authError, setAuthError] = useState<string | null>(null)
+
+  // THÈME : la préférence locale du navigateur prime ; à défaut, on applique
+  // celle enregistrée en base dans les paramètres système (champ `theme`).
+  // Le module partagé s'occupe du mode « auto » (suit le thème du système).
+  useEffect(() => {
+    initialiserTheme()
+
+    const preferenceLocale = themeLocal()
+    if (preferenceLocale) {
+      appliquerTheme(preferenceLocale)
+      return
+    }
+    if (!getStrapiJwt()) return
+
+    let annule = false
+    fetchParametres()
+      .then((parametres) => {
+        if (!annule) appliquerTheme(themeDepuisValeurApi(parametres.theme))
+      })
+      .catch(() => {
+        /* serveur injoignable : le thème par défaut de l'application reste */
+      })
+    return () => {
+      annule = true
+    }
+  }, [currentUser?.id])
   const [notificationVersion, setNotificationVersion] = useState(0)
 
   useEffect(() => {
@@ -108,29 +141,37 @@ export default function App() {
 
     const unsubscribe = onSSEEvent((event) => {
       if (event.type === 'demande_aboutie' && (currentUser.role === 'demandeur' || currentUser.role === 'depositaire')) {
-        const { message, date, demandeReference, sortieReference } = event.data
+        const { message, date, demandeId, demandeReference, sortieReference, direction } = event.data
 
         const estReceptionConfirmee = typeof message === 'string' && /réception physique/i.test(message)
 
         // Notification push persistée dans localStorage (visible dans la cloche).
         // targetRole = rôle de l'utilisateur connecté qui reçoit l'événement SSE,
         // jamais 'demandeur' hardcodé.
-        pushRealtimeNotification(
+        const notificationAjoutee = pushRealtimeNotification(
           'sortie',
           message || `Votre demande ${demandeReference || ''} est maintenant aboutie.`,
           date || new Date().toISOString(),
+          typeof demandeId === 'string' && demandeId
+            ? `demande-aboutie-${demandeId}`
+            : undefined,
+          currentUser.role,
+          typeof demandeId === 'string' ? demandeId : undefined,
           undefined,
-          currentUser.role
+          typeof direction === 'string' ? direction : undefined
         )
 
-        // Toast d'alerte immédiate.
-        toast.success(estReceptionConfirmee ? "Réception confirmée" : "Demande aboutie", {
-          description:
-            message ||
-            (estReceptionConfirmee
-              ? `Votre réception physique de la sortie ${sortieReference || ''} a été enregistrée avec succès.`
-              : `Votre demande ${demandeReference || sortieReference || ''} est passée en sortie effectuée.`),
-        })
+        if (notificationAjoutee) {
+          toast.success(estReceptionConfirmee ? "Réception confirmée" : "Demande aboutie", {
+            description: [
+              message ||
+                (estReceptionConfirmee
+                  ? `Votre réception physique de la sortie ${sortieReference || ''} a été enregistrée avec succès.`
+                  : `Votre demande ${demandeReference || sortieReference || ''} est passée en sortie effectuée.`),
+              typeof direction === 'string' && direction ? `Direction : ${direction}` : '',
+            ].filter(Boolean).join(' · '),
+          })
+        }
 
         // Rafraîchit la cloche (incrémente la version pour forcer le re-rendu).
         setNotificationVersion((v) => v + 1)
@@ -292,14 +333,31 @@ export default function App() {
       const notifications = await fetchNotificationsOutbox()
       if (!mounted) return
       for (const n of notifications ?? []) {
+        const demandeId =
+          typeof n.payload?.demandeId === 'string' ? n.payload.demandeId : undefined
+        const direction =
+          typeof n.payload?.direction === 'string' ? n.payload.direction : undefined
         const message =
           typeof n.payload?.message === 'string' ? n.payload.message : `Votre demande est maintenant aboutie.`
-        pushRealtimeNotification(
+        const notificationAjoutee = pushRealtimeNotification(
           'sortie',
           message,
           n.createdAt || new Date().toISOString(),
-          `outbox-${n.id}`
+          demandeId ? `demande-aboutie-${demandeId}` : `outbox-${n.id}`,
+          'demandeur',
+          demandeId,
+          undefined,
+          direction
         )
+        if (notificationAjoutee) {
+          toast.success("Demande aboutie", {
+            description: [
+              message,
+              direction ? `Direction : ${direction}` : '',
+            ].filter(Boolean).join(' · '),
+          })
+        }
+        setNotificationVersion((v) => v + 1)
       }
     })()
     return () => {
@@ -429,12 +487,8 @@ export default function App() {
     console.log(`User logged in: ${user.email} (${user.role}) at ${new Date().toISOString()}`)
   }
 
+  // La confirmation est demandée par le pop-over du bouton (BoutonDeconnexion).
   const handleLogout = () => {
-    // Confirmation avant déconnexion
-    if (!window.confirm("Êtes-vous sûr de vouloir vous déconnecter ?")) {
-      return;
-    }
-
     const logoutUser = currentUser
     setCurrentUser(null)
     setAuthError(null)

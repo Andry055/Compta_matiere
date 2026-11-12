@@ -22,6 +22,8 @@ export interface UserInput {
   username: string;
   email: string;
   password?: string;
+  /** Confirmation saisie dans le formulaire ; jamais enregistrée en base. */
+  confirmPassword?: string;
   roleType: string;
   status: UserAccount["status"];
   directionId?: number | null;

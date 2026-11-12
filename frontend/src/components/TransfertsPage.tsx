@@ -15,6 +15,7 @@ import {
   BadgeCheck,
 } from "lucide-react";
 import { User } from "../App";
+import { splitDepartement } from "../lib/movements";
 import { entreeRecords, EntreeRecord } from "../lib/movements";
 import { fetchEntrees, fetchTransferts } from "../lib/api";
 import { getEntreesTransfert } from "../lib/transfers";
@@ -122,14 +123,37 @@ export function TransfertsPage({ user }: TransfertsPageProps) {
     [entrees, records]
   );
 
+  const isDemandeur = user?.role === "demandeur";
+
+  // Périmètre : le Demandeur ne voit que les transferts concernant sa direction
+  // (origine OU destination), pas l'ensemble des transferts de toutes les directions.
+  const scopedRecords = useMemo(() => {
+    if (!isDemandeur) return records;
+    const { direction } = splitDepartement(user?.department || "");
+    const orga = (v?: string) => {
+      const x = (v || "").toLowerCase().trim();
+      const y = direction.toLowerCase().trim();
+      if (!x || !y) return false;
+      if (x === y) return true;
+      if (x.startsWith(y + " ") || y.startsWith(x + " ")) return true;
+      if (x.length >= 3 && y.includes(x)) return true;
+      if (y.length >= 3 && x.includes(y)) return true;
+      return false;
+    };
+    return records.filter(
+      (a) => orga(a.direction) || orga(directionDestinataireDe(a))
+    );
+  }, [records, isDemandeur, user?.department]);
+
   const directions = useMemo(
-    () => ["Toutes", ...Array.from(new Set(records.map((a) => a.direction)))],
-    [records]
+    () =>
+      ["Toutes", ...Array.from(new Set(scopedRecords.flatMap((a) => [a.direction, directionDestinataireDe(a)])))],
+    [scopedRecords]
   );
 
   const filtered = useMemo(() => {
     const term = searchTerm.trim().toLowerCase();
-    return records.filter((a) => {
+    return scopedRecords.filter((a) => {
       const matchesSearch =
         !term ||
         a.reference.toLowerCase().includes(term) ||
@@ -143,16 +167,18 @@ export function TransfertsPage({ user }: TransfertsPageProps) {
         statusFilter === "Tous" ||
         getStatutTransfertAffiche(a) === statusFilter;
       const matchesDirection =
-        directionFilter === "Toutes" || a.direction === directionFilter;
+        directionFilter === "Toutes" ||
+        a.direction === directionFilter ||
+        directionDestinataireDe(a) === directionFilter;
       const matchesDebut = !dateDebut || a.date >= dateDebut;
       const matchesFin = !dateFin || a.date <= dateFin;
       return (
         matchesSearch && matchesStatus && matchesDirection && matchesDebut && matchesFin
       );
     });
-  }, [records, searchTerm, statusFilter, directionFilter, dateDebut, dateFin]);
+  }, [scopedRecords, searchTerm, statusFilter, directionFilter, dateDebut, dateFin]);
 
-  const stats = getStatistiquesTransferts(records);
+  const stats = getStatistiquesTransferts(scopedRecords);
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
   const startIndex = (currentPage - 1) * PAGE_SIZE;

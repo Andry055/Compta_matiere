@@ -116,7 +116,7 @@ export function EcranReception({ user, onNavigate }: EcranReceptionProps) {
     };
   }, [user.department]);
 
-  // Sorties réceptionnables pour ce dépositaire (3 signatures, statut "Sortie effectuée", même direction).
+  // Sorties validées par trois signatures et relevant de la direction du dépositaire.
   const sorties = sortiesRéceptionnables(
     sortiesServeur,
     { role: user.role, department: user.department, directionId },

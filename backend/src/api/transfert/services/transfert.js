@@ -3,16 +3,9 @@
 /**
  * transfert service
  *
- * Règle métier des transferts (validation à QUATRE signatures) :
- *   0/4 -> En attente
- *   1/4, 2/4, 3/4 -> En attente (progression x/4 affichée côté client)
- *   4/4 (responsable_transfert_signed AND depositaire_signed
- *        AND chef_service_1_signed AND chef_service_2_signed)
- *        -> statut = validee  (transfert verrouillée, stock mis à jour côté client)
- *
- * La règle est appliquée côté serveur : le statut ne peut jamais devenir
- * « validee » sans les quatre signatures, et un transfert « validee » dont
- * une signature est retirée redescend en « en_attente ».
+ * Le circuit actuel est validé à trois signatures (responsable, dépositaire,
+ * logistique). Les anciens transferts avec chefs de service conservent leur
+ * circuit historique à quatre signatures.
  *
  * NB : la création passe par le contrôleur `createComplete` (jamais par un
  * create nu) : les drapeaux de signature y sont toujours initialisés à
@@ -20,70 +13,41 @@
  */
 
 const { createCoreService } = require('@strapi/strapi').factories;
+const { appliquerRegleSignature } = require('../utils/signatureRule');
 
 const TRANSFERT_UID = 'api::transfert.transfert';
-
-const SIGNATURE_FLAGS = [
+const SIGNATURE_FIELDS = [
+  'statut',
+  'responsable_transfert',
+  'depositaire',
+  'chef_service_1',
+  'chef_service_2',
   'responsable_transfert_signed',
   'depositaire_signed',
+  'logistique_signed',
   'chef_service_1_signed',
   'chef_service_2_signed',
+  'date_signature_chef_service_1',
+  'date_signature_chef_service_2',
 ];
-
-const SIGNATURE_DATES = {
-  responsable_transfert_signed: 'date_signature_responsable_transfert',
-  depositaire_signed: 'date_signature_depositaire',
-  chef_service_1_signed: 'date_signature_chef_service_1',
-  chef_service_2_signed: 'date_signature_chef_service_2',
-};
-
-function countSignatures(data) {
-  return SIGNATURE_FLAGS.filter((flag) => data[flag] === true).length;
-}
-
-/**
- * Applique la règle métier sur les données à écrire.
- * @param {object} data données de la requête (mutées)
- * @param {object} existing enregistrement existant (update) ou null (create)
- */
-function applySignatureRule(data, existing) {
-  const merged = Object.assign({}, existing || {}, data);
-
-  // Horodatage automatique d'une nouvelle signature
-  SIGNATURE_FLAGS.forEach((flag) => {
-    if (data[flag] === true && !(existing && existing[flag] === true)) {
-      data[SIGNATURE_DATES[flag]] = new Date().toISOString();
-    }
-  });
-
-  const total = countSignatures(merged);
-  if (total === SIGNATURE_FLAGS.length) {
-    data.statut = 'validee';
-  } else if (merged.statut === 'validee') {
-    // Un transfert sans ses 4 signatures ne peut pas rester « validée »
-    data.statut = 'en_attente';
-  }
-}
 
 module.exports = createCoreService(TRANSFERT_UID, ({ strapi }) => ({
   async create(params) {
     const data = params.data || {};
-    applySignatureRule(data, null);
+    appliquerRegleSignature(data, null);
     return super.create({ ...params, data });
   },
 
   async update(params) {
     const { documentId, data } = params;
     let existing = null;
-    try {
+    if (documentId) {
       existing = await strapi.documents(TRANSFERT_UID).findOne({
         documentId,
-        fields: ['statut', ...SIGNATURE_FLAGS],
+        fields: SIGNATURE_FIELDS,
       });
-    } catch (e) {
-      existing = null;
     }
-    if (data) applySignatureRule(data, existing);
+    if (data) appliquerRegleSignature(data, existing);
     return super.update(params);
   },
 }));

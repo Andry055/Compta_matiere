@@ -147,6 +147,20 @@ describe("Arrivée Matériel — ouverture d'une pièce demandée par la notific
     expect(document.body.textContent).not.toContain("Clavier AZERTY");
   });
 
+  it("ouvre la pièce demandée quand le magasinier est déjà sur Arrivée Matériel", async () => {
+    const { rerender } = render(<MaterialEntry user={utilisateur("magasinier")} />);
+
+    await screen.findByText("ENT-2026-001");
+    rerender(
+      <MaterialEntry user={utilisateur("magasinier")} entreeCibleId="doc-2" />,
+    );
+
+    await waitFor(() =>
+      expect(document.body.textContent).toContain("Souris sans fil"),
+    );
+    expect(document.body.textContent).not.toContain("Clavier AZERTY");
+  });
+
   it("consomme la cible : une relecture ultérieure ne rouvre pas la pièce traitée", async () => {
     // Non-régression : après une signature, la relecture de fond doit DÉTACHER
     // la pièce traitée (bascule « Articles traités »). Si la cible de la

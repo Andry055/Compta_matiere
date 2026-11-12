@@ -51,6 +51,8 @@ export interface AppNotification {
    * Présent, le clic sur la notification ouvre directement cette demande.
    */
   demandeDocumentId?: string;
+  /** Direction rattachée à la demande, affichée dans la cloche et le pop-up. */
+  direction?: string;
   /**
    * documentId de la SORTIE concernée (événements `preparation_terminee`,
    * `preparation_rejetee`). Présent, le clic ouvre directement cet ordre de
@@ -124,13 +126,14 @@ export function pushRealtimeNotification(
   id?: string,
   targetRole?: AppRole,
   demandeDocumentId?: string,
-  sortieDocumentId?: string
-): void {
+  sortieDocumentId?: string,
+  direction?: string
+): boolean {
   const notifs = readAll();
   const notificationId = id || `realtime-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   // Déduplication : une même notification (ex. outbox réconciliée) n'est pas
   // réinjectée deux fois à chaque recharge.
-  if (notifs.some((n) => n.id === notificationId)) return;
+  if (notifs.some((n) => n.id === notificationId)) return false;
   notifs.unshift({
     id: notificationId,
     type,
@@ -140,9 +143,11 @@ export function pushRealtimeNotification(
     read: false,
     demandeDocumentId,
     sortieDocumentId,
+    direction,
   });
   // Garde-fou : on conserve les 50 plus récentes.
   writeAll(notifs.slice(0, 50));
+  return true;
 }
 
 /** Notifications d'un rôle, triées du plus récent au plus ancien. */
@@ -184,6 +189,7 @@ export function roleLabel(role: AppRole): string {
    ══════════════════════════════════════════════════════════════════════════ */
 
 const READ_KEY = "comptamatiere.notifs.read";
+const DISMISSED_KEY = "comptamatiere.notifs.dismissed";
 
 function readIds(): string[] {
   try {
@@ -201,6 +207,32 @@ function writeIds(ids: string[]) {
   } catch {
     /* ignore */
   }
+}
+
+function dismissedIds(): string[] {
+  try {
+    const raw = localStorage.getItem(DISMISSED_KEY);
+    const rows = raw ? JSON.parse(raw) : [];
+    return Array.isArray(rows) ? rows : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Masque une notification après son ouverture, y compris les actions serveur. */
+export function dismissNotification(id: string): void {
+  const ids = dismissedIds();
+  if (ids.includes(id)) return;
+  try {
+    localStorage.setItem(DISMISSED_KEY, JSON.stringify([...ids, id].slice(-500)));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Identifiants masqués dans la cloche. */
+export function getDismissedNotificationIds(): string[] {
+  return dismissedIds();
 }
 
 /** Liste des notifications du profil connecté.
@@ -235,6 +267,8 @@ function getNotificationsDemandeur(user: User): AppNotification[] {
         type: "demande",
         message: `Votre demande ${d.reference} a été validée.`,
         date: d.dateValidation || d.date,
+        demandeDocumentId: d.documentId,
+        direction: d.direction,
       });
     } else if (d.statut === "Refusée") {
       items.push({
@@ -242,6 +276,8 @@ function getNotificationsDemandeur(user: User): AppNotification[] {
         type: "demande",
         message: `Votre demande ${d.reference} a été refusée.`,
         date: d.dateValidation || d.date,
+        demandeDocumentId: d.documentId,
+        direction: d.direction,
       });
     } else if (d.statut === "En attente") {
       items.push({
@@ -249,6 +285,8 @@ function getNotificationsDemandeur(user: User): AppNotification[] {
         type: "demande",
         message: `Votre demande ${d.reference} est en attente de validation.`,
         date: d.dateEnvoi || d.date,
+        demandeDocumentId: d.documentId,
+        direction: d.direction,
       });
     } else if (d.statut === "Brouillon") {
       items.push({
@@ -256,6 +294,8 @@ function getNotificationsDemandeur(user: User): AppNotification[] {
         type: "demande",
         message: `Votre demande ${d.reference} nécessite une information complémentaire avant envoi.`,
         date: d.date,
+        demandeDocumentId: d.documentId,
+        direction: d.direction,
       });
     }
 
@@ -265,6 +305,8 @@ function getNotificationsDemandeur(user: User): AppNotification[] {
         type: "sortie",
         message: `La sortie ${d.sortieReference} est prête.`,
         date: d.dateValidation || d.date,
+        demandeDocumentId: d.documentId,
+        direction: d.direction,
       });
     }
   });

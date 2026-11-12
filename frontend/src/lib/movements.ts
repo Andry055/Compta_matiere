@@ -12,6 +12,7 @@
 // ---------------------------------------------------------------------------
 
 import { Request } from "./requests";
+import type { MouvementRecord } from "./api";
 
 export type StatutEntree =
   | "Brouillon"
@@ -250,6 +251,8 @@ export interface SortieRecord {
   directionId?: string;
   /** Lien avec la demande d'origine (module Demandes) */
   demandeId?: number;
+  /** Référence de la demande telle qu'enregistrée en base (DEM-AAAA-NNN). */
+  demandeReference?: string;
   demandeur?: string;
   beneficiaire: string;
   responsable: string;
@@ -815,7 +818,7 @@ export function peutRecevoir(
   return { ok: true, reliquat: Math.max(0, sortie.quantite - nouveauCumule) };
 }
 
-/** Filtre les sorties réceptionnables : statut "Sortie effectuée", 3 signatures,
+/** Filtre les sorties réceptionnables : statut "Validée" ou "Sortie effectuée", 3 signatures,
  *  direction correspondante à l'utilisateur connecté (dépositaire ou demandeur),
  *  et reliquat encore positif.
  *
@@ -834,7 +837,7 @@ export function sortiesRéceptionnables(
   const directionId = user.directionId;
 
   return sorties.filter((s) => {
-    if (s.statut !== "Sortie effectuée") return false;
+    if (s.statut !== "Validée" && s.statut !== "Sortie effectuée") return false;
     if (!(s.magasinier_signed && s.depositaire_signed && s.logistique_signed)) return false;
     // Autorisation par identifiant stable de direction (jamais par libellé approximatif).
     // Si l'identifiant du dépositaire ou de la sortie est manquant, la sortie est exclue
@@ -856,7 +859,7 @@ export function peutReceptionnerSortie(
   // de la direction dans ce flux de réception physique). Les autres rôles
   // (magasinier, logistique, comptable…) ne peuvent pas réceptionner.
   if (user.role !== "depositaire" && user.role !== "demandeur") return false;
-  if (sortie.statut !== "Sortie effectuée") return false;
+  if (sortie.statut !== "Validée" && sortie.statut !== "Sortie effectuée") return false;
   if (!(sortie.magasinier_signed && sortie.depositaire_signed && sortie.logistique_signed)) return false;
   if (!user.directionId || !sortie.directionId || sortie.directionId !== user.directionId) return false;
   return getReliquat(sortie, receptionsServeur) > 0;
@@ -1074,13 +1077,8 @@ export function formatMontant(valeur?: number | null): string {
 }
 
 const ORDRE_ENTREE_LABELS: Array<{ label: string; get: (e: EntreeRecord) => string }> = [
-  { label: "Numéro du chapitre", get: (e) => e.admin?.numeroChapitre || "—" },
-  { label: "Libellé du chapitre", get: (e) => e.admin?.libelleChapitre || "—" },
-  { label: "Subdivision du chapitre", get: (e) => e.admin?.subdivisionChapitre || "—" },
-  { label: "N° d'ordre du journal", get: (e) => e.admin?.numeroOrdreJournal || "—" },
   { label: "Date", get: (e) => new Date(e.dateEntree).toLocaleDateString("fr-FR") },
   { label: "Budget général", get: (e) => e.admin?.budgetGeneral || "—" },
-  { label: "SOA", get: (e) => e.admin?.soa || "—" },
   {
     label: "Type d'opération",
     get: (e) =>
@@ -1089,11 +1087,8 @@ const ORDRE_ENTREE_LABELS: Array<{ label: string; get: (e: EntreeRecord) => stri
   { label: "Ordre d'entrée n°", get: (e) => e.reference },
   { label: "Fournisseur", get: (e) => e.fournisseur },
   { label: "Adresse du fournisseur", get: (e) => e.admin?.adresseFournisseur || "—" },
-  { label: "N° facture", get: (e) => e.numeroFacture },
-  { label: "Date de facture", get: (e) => (e.admin?.dateFacture ? new Date(e.admin.dateFacture).toLocaleDateString("fr-FR") : "—") },
   { label: "Bon de livraison", get: (e) => e.admin?.bonLivraison || "—" },
   { label: "Référence marché / convention", get: (e) => e.admin?.referenceMarche || "—" },
-  { label: "Pièce justificative", get: (e) => e.admin?.pieceJustificative || e.numeroFacture },
 ];
 
 /**
@@ -1109,9 +1104,15 @@ export function getOrdreEntreeDocument(e: EntreeRecord): {
   declaration: { date: string; nom: string; fonction: string };
   signatures: SignatureState[];
 } {
+  const pieceEntree = e.admin?.bonLivraison || "";
   const lignes: EntreeLigne[] =
     e.lignes && e.lignes.length > 0
-      ? e.lignes
+      ? e.lignes.map((l) => ({
+          ...l,
+          // Même repli que le PDF : la pièce de la ligne, sinon la pièce de
+          // l'entrée (bon de livraison / facture).
+          pieceJustificative: l.pieceJustificative || pieceEntree,
+        }))
       : [
           {
             numeroOrdre: 1,
@@ -1122,7 +1123,7 @@ export function getOrdreEntreeDocument(e: EntreeRecord): {
             prixUnitaire: 0,
             montant: 0,
             nomenclature: "",
-            pieceJustificative: e.numeroFacture,
+            pieceJustificative: pieceEntree,
             observation: "",
           },
         ];
@@ -1173,6 +1174,23 @@ export function sortiesPerimetre(
       (user.name && s.demandeur === user.name) ||
       memesOrga(s.direction, direction) ||
       memesOrga(s.serviceDemandeur, service)
+  );
+}
+
+/**
+ * Arrivées de matériel visibles par le profil Demandeur (périmètre
+ * direction / service). Les rôles habilités (dépositaire, magasinier,
+ * logistique, comptable) et l'administration voient le registre complet :
+ * le mini-journal est alors une vue consolidée.
+ */
+export function entreesPerimetre(
+  records: EntreeRecord[],
+  user?: { role?: string; name?: string; department?: string }
+): EntreeRecord[] {
+  if (!user || user.role !== "demandeur") return records;
+  const { direction, service } = splitDepartement(user.department || "");
+  return records.filter(
+    (e) => memesOrga(e.direction, direction) || memesOrga(e.service, service)
   );
 }
 
@@ -1244,4 +1262,105 @@ export function getRecentActivity(requests: Request[]): ActivityItem[] {
   });
 
   return items.sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 8);
+}
+
+// ---------------------------------------------------------------------------
+// Regroupement des traces par pièce (sortie / entrée)
+// ---------------------------------------------------------------------------
+
+/**
+ * Une ligne de la liste « Mouvements » : une PIÈCE, pas une trace.
+ *
+ * Règle métier : une demande de quantité 1 produit UN ordre de sortie, donc
+ * UNE seule ligne ici. Les traces internes (création, signatures, validation,
+ * remise…) restent disponibles, regroupées dans `traces`, et s'affichent dans
+ * la fiche « Détails ».
+ */
+export interface MouvementGroupe {
+  /** Clé stable du groupe : la référence de la pièce (SOR-… / ENT-…) ; à
+   *  défaut l'id de la trace (trace sans référence). */
+  cle: string;
+  reference: string;
+  type: MouvementRecord["type"];
+  equipement: string;
+  direction: string;
+  agent: string;
+  date: string;
+  heure: string;
+  statut: MouvementRecord["statut"];
+  /** Dernière action enregistrée (la trace la plus récente). */
+  action: string;
+  quantite: number;
+  /** Toutes les traces de la pièce, de la plus récente à la plus ancienne. */
+  traces: MouvementRecord[];
+}
+
+/** Première valeur non vide parmi les traces (ordre fourni par l'API). */
+function premiereValeur(
+  traces: MouvementRecord[],
+  lire: (trace: MouvementRecord) => string,
+): string {
+  for (const trace of traces) {
+    const valeur = (lire(trace) || "").trim();
+    if (valeur) return valeur;
+  }
+  return "";
+}
+
+/** Matériels distincts d'une pièce (les traces « Signature » n'en portent pas). */
+function equipementsDistincts(traces: MouvementRecord[]): string {
+  const vus = new Set<string>();
+  for (const trace of traces) {
+    const valeur = (trace.equipement || "").trim();
+    if (valeur && valeur !== "—") vus.add(valeur);
+  }
+  const liste = Array.from(vus);
+  return liste.length > 0 ? liste.join(", ") : "—";
+}
+
+/**
+ * Regroupe les traces par pièce.
+ *
+ * L'API renvoie déjà les traces du plus récent au plus ancien
+ * (`createdAt:desc`) : la première trace d'un groupe porte l'état courant
+ * (agent, date, statut, action). L'ordre d'apparition est conservé.
+ */
+export function grouperMouvements(
+  movements: MouvementRecord[],
+): MouvementGroupe[] {
+  const parPiece = new Map<string, MouvementRecord[]>();
+  const ordre: string[] = [];
+
+  for (const mouvement of movements) {
+    const reference = (mouvement.reference || "").trim();
+    // Une trace sans référence ne peut pas être rattachée : elle reste seule.
+    const cle =
+      reference && reference !== "—" ? reference : `mouvement-${mouvement.id}`;
+    const existant = parPiece.get(cle);
+    if (existant) {
+      existant.push(mouvement);
+    } else {
+      parPiece.set(cle, [mouvement]);
+      ordre.push(cle);
+    }
+  }
+
+  return ordre.map((cle) => {
+    const traces = parPiece.get(cle) || [];
+    const courante = traces[0];
+    return {
+      cle,
+      reference: courante.reference,
+      type: courante.type,
+      equipement: equipementsDistincts(traces),
+      direction: premiereValeur(traces, (trace) => trace.direction),
+      agent: courante.agent,
+      date: courante.date,
+      heure: courante.heure,
+      statut: courante.statut,
+      action: courante.action,
+      quantite: courante.quantite,
+      traces,
+    };
+  });
 }

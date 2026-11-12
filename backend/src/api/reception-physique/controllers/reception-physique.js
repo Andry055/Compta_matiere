@@ -9,8 +9,9 @@
  *   GET  /api/receptions-physiques/:id  détail d'une réception (vérification d'appropriation)
  *
  * Seuls les demandeurs (dépositaires de direction) peuvent créer et lire des
- * réceptions physiques. Une réception ne peut être créée que sur une sortie en
- * statut `sortie_effectuee` appartenant à la direction du demandeur connecté.
+ * réceptions physiques. Une réception ne peut être créée que sur une sortie
+ * `validee` avec ses trois signatures et son stock débité, ou sur une ancienne
+ * sortie `sortie_effectuee`, appartenant à la direction du demandeur connecté.
  * Les vérifications sont effectuées côté serveur (le frontend n'est jamais une
  * source de sécurité).
  */
@@ -113,10 +114,16 @@ module.exports = createCoreController(RECEPTION_UID, ({ strapi: app }) => ({
       return forbid(ctx, 'Sortie introuvable.');
     }
 
-    if (sortie.statut !== 'sortie_effectuee') {
+    const sortieValideeAvecTroisSignatures =
+      sortie.statut === 'validee' &&
+      sortie.magasinier_signed === true &&
+      sortie.depositaire_signed === true &&
+      sortie.logistique_signed === true &&
+      sortie.stock_impacte === true;
+    if (sortie.statut !== 'sortie_effectuee' && !sortieValideeAvecTroisSignatures) {
       return badRequest(
         ctx,
-        'La sortie n\'est pas encore effectuée (statut : ' + sortie.statut + ').'
+        'La sortie doit être validée par les trois signatures avant sa réception physique (statut : ' + sortie.statut + ').'
       );
     }
 

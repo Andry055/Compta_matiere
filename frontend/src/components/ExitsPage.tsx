@@ -83,6 +83,12 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
       if (data && data.length > 0) {
         setRecords(data);
         setDataOrigin("api");
+      } else if (user?.role === "demandeur") {
+        // Demandeur : donn�es r�elles du backend uniquement (pas de repli
+        // sur les donn�es de d�monstration), pour rester coh�rent avec sa
+        // direction.
+        setRecords([]);
+        setDataOrigin("api");
       } else {
         setRecords(sortieRecords);
         setDataOrigin("local");
@@ -102,11 +108,13 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
     [records, user]
   );
 
-  // Libellé de la demande associée (référence DEM-AAAA-NNN si connue)
-  const demandeLabel = (id?: number) => {
-    if (!id) return null;
-    const dem = getAllDemandes().find((d) => d.id === id);
-    return dem ? dem.reference : `Demande n° ${id}`;
+  // Libellé de la demande associée : référence lue dans la base via l'API,
+  // puis repli local pour les données de démonstration.
+  const demandeLabel = (sortie: SortieRecord) => {
+    if (sortie.demandeReference) return sortie.demandeReference;
+    if (!sortie.demandeId) return null;
+    const dem = getAllDemandes().find((d) => d.id === sortie.demandeId);
+    return dem ? dem.reference : `Demande n° ${sortie.demandeId}`;
   };
 
   const categories = useMemo(
@@ -207,7 +215,7 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
         s.quantite,
         `"${s.serviceDemandeur}"`,
         s.direction,
-        s.demandeId ? `Demande ${s.demandeId}` : "",
+        s.demandeReference || (s.demandeId ? `Demande ${s.demandeId}` : ""),
         `"${s.beneficiaire}"`,
         `"${s.responsable}"`,
         s.statut,
@@ -556,11 +564,11 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
                             title="Voir la demande associée"
                           >
                             <ClipboardList className="h-3.5 w-3.5" />
-                            {demandeLabel(sortie.demandeId)}
+                            {demandeLabel(sortie)}
                           </button>
                         ) : sortie.demandeId ? (
                           <span className="font-mono text-card-foreground">
-                            {demandeLabel(sortie.demandeId)}
+                            {demandeLabel(sortie)}
                           </span>
                         ) : (
                           <span className="text-muted-foreground">—</span>

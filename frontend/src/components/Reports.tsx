@@ -11,11 +11,13 @@ import {
 } from "../lib/demandes"
 import {
   entreeRecords,
-  sortieRecords,
   sortiesPerimetre,
+  entreesPerimetre,
   getStatutEntreeAffiche,
   getReferenceDate,
+  type EntreeRecord,
 } from "../lib/movements"
+import { useDashboardLive } from "../lib/useDashboardLive"
 import {
   RedditionSection,
   type RedditionOnglet,
@@ -441,7 +443,8 @@ interface DemandeurReportRow {
 function buildBaseRows(
   reportId: string | null,
   demandes: ReturnType<typeof getDemandesForUser>,
-  sorties: ReturnType<typeof sortiesPerimetre>
+  sorties: ReturnType<typeof sortiesPerimetre>,
+  entrees: EntreeRecord[] = entreeRecords
 ): DemandeurReportRow[] {
   switch (reportId) {
     case "mes-demandes":
@@ -484,7 +487,7 @@ function buildBaseRows(
         }));
     case "mouvements-service":
       return [
-        ...entreeRecords.map((e) => ({
+        ...entrees.map((e) => ({
           reference: e.reference,
           type: "Entrée",
           date: e.dateEntree,
@@ -569,14 +572,18 @@ function DemandeurReports({ user }: { user?: User }) {
   const [serviceFilter, setServiceFilter] = useState("Tous");
   const [activeReport, setActiveReport] = useState<string | null>(null);
 
-  const demandes = getDemandesForUser(user);
-  const sorties = sortiesPerimetre(sortieRecords, user);
+  // Données RÉELLES : demandes, sorties et arrivées lues sur le backend, dans
+  // le même périmètre que les pages Demandes / Sorties / Réceptions.
+  const dash = useDashboardLive(true);
+  const demandes = dash.demandes;
+  const sorties = sortiesPerimetre(dash.sorties, user);
+  const mesEntrees = entreesPerimetre(dash.entrees, user);
   const orga = splitDepartementDemandeur(user?.department || "");
 
   /** Lignes du rapport sélectionné (données réelles de l'application) */
   const baseRows = useMemo(
-    () => buildBaseRows(activeReport, demandes, sorties),
-    [activeReport, demandes, sorties]
+    () => buildBaseRows(activeReport, demandes, sorties, mesEntrees),
+    [activeReport, demandes, sorties, mesEntrees]
   );
 
   const filterOptions: ReportFilterOptions = {
@@ -663,7 +670,7 @@ function DemandeurReports({ user }: { user?: User }) {
     const target = DEMANDEUR_REPORTS.find((r) => r.id === id);
     const rowsToExport = reportId
       ? applyReportFilters(
-          buildBaseRows(reportId, demandes, sorties),
+          buildBaseRows(reportId, demandes, sorties, mesEntrees),
           filterOptions
         )
       : rows;
@@ -762,6 +769,12 @@ function DemandeurReports({ user }: { user?: User }) {
           Périmètre : {orga.direction} / {orga.service}
         </p>
       </div>
+
+      {dash.messageErreur && (
+        <p className="rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
+          {dash.messageErreur}
+        </p>
+      )}
 
       {/* Indicateurs */}
       <div className="grid gap-3 sm:gap-4 grid-cols-2 md:grid-cols-2 lg:grid-cols-4">

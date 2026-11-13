@@ -13,8 +13,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { NewTransfertPage } from "./NewTransfertPage";
-import { fetchDirections, fetchMaterials, fetchServices } from "../lib/api";
+import {
+  fetchAllSortiesOrThrow,
+  fetchDirections,
+  fetchMaterials,
+  fetchServices,
+} from "../lib/api";
 import type { MaterialOption, RefOption } from "../lib/api";
+import type { EntreeRecord } from "../lib/movements";
 import type { User } from "../App";
 
 vi.mock("../lib/api", () => ({
@@ -24,6 +30,8 @@ vi.mock("../lib/api", () => ({
   fetchMaterials: vi.fn(async () => []),
   // Aucun transfert en base dans ce test : le stock vient du localStorage.
   fetchTransferts: vi.fn(async () => []),
+  // Arrivées « demande validée » : aucune dans ces tests.
+  fetchAllSortiesOrThrow: vi.fn(async () => []),
   creerTransfertServeur: vi.fn(async () => ({})),
 }));
 
@@ -48,11 +56,11 @@ function compte(departement: string): User {
   };
 }
 
-function renderFormulaire(departement: string) {
+function renderFormulaire(departement: string, entrees: EntreeRecord[] = []) {
   return render(
     <NewTransfertPage
       user={compte(departement)}
-      entrees={[]}
+      entrees={entrees}
       onClose={() => {}}
       onCreated={() => {}}
     />
@@ -146,7 +154,7 @@ describe("Nouveau transfert — origine issue du compte et formulaire", () => {
     expect(champ.value).toBe("Rakoto Jean");
   });
 
-  it("propose le matériel LUE DANS LA BASE des fiches Équipement", async () => {
+  it("propose le matériel ARRIVÉ (réceptions) de la direction, pas les fiches Équipement", async () => {
     vi.mocked(fetchDirections).mockResolvedValue([
       {
         documentId: "dir-drh",
@@ -161,8 +169,7 @@ describe("Nouveau transfert — origine issue du compte et formulaire", () => {
         directionId: "dir-drh",
       },
     ]);
-    // GET /api/materials : la fiche vient de la base, pas du stock local
-    // (aucune entrée n'est fournie à ce formulaire).
+    // Une fiche Équipement existe, mais elle ne doit PLUS alimenter la liste.
     vi.mocked(fetchMaterials).mockResolvedValue([
       {
         documentId: "mat-1",
@@ -171,29 +178,96 @@ describe("Nouveau transfert — origine issue du compte et formulaire", () => {
         quantiteStock: 5,
         statut: "en_stock",
       } as MaterialOption,
-      {
-        documentId: "mat-2",
-        designation: "Imprimante laser",
-        nomenclature: "COMM-002",
-        quantiteStock: 0,
-        statut: "reforme",
-      } as MaterialOption,
     ]);
 
-    renderFormulaire("DRH - Service Gestion Personnel");
+    const arrivee: EntreeRecord = {
+      id: "entree-1",
+      reference: "ENT-2026-001",
+      dateEntree: "2026-11-05",
+      materiel: "Ramette de papier A4",
+      categorie: "Fourniture",
+      quantite: 3,
+      fournisseur: "Fournisseur",
+      numeroFacture: "",
+      direction: "Direction des Ressources Humaines",
+      service: "Service Gestion Personnel",
+      statut: "Validée",
+      responsable: "Responsable",
+      documents: [],
+    };
+
+    renderFormulaire("DRH - Service Gestion Personnel", [arrivee]);
 
     // Étape 2 — Matériel
     fireEvent.click(await screen.findByRole("button", { name: /Matériel/ }));
 
-    const option = await screen.findByRole("option", {
-      name: /Ordinateurs portables HP \(INFO-001\) — disponible : 5/,
-    });
-    expect(option).toBeTruthy();
-    // Fiche sans stock : jamais proposée.
     expect(
-      screen.queryByRole("option", { name: /Imprimante laser/ })
+      await screen.findByRole("option", {
+        name: /Ramette de papier A4 — disponible : 3/,
+      })
+    ).toBeTruthy();
+    // La liste vient des arrivées, jamais du référentiel Équipements.
+    expect(
+      screen.queryByRole("option", { name: /Ordinateurs portables HP/ })
     ).toBeNull();
-    expect(fetchMaterials).toHaveBeenCalled();
+    expect(fetchMaterials).not.toHaveBeenCalled();
+  });
+
+  it("propose aussi le matériel des demandes validées (arrivées du mini-journal)", async () => {
+    vi.mocked(fetchDirections).mockResolvedValue([
+      {
+        documentId: "dir-drh",
+        nom: "Direction des Ressources Humaines",
+        abbreviation: "DRH",
+      },
+    ]);
+    vi.mocked(fetchServices).mockResolvedValue([
+      {
+        documentId: "svc-gest",
+        nom: "Service Gestion Personnel",
+        directionId: "dir-drh",
+      },
+    ]);
+
+    // Demande validée de la direction (matériel remis) : elle apparaît dans
+    // Réceptions et dans le mini-journal, donc elle est transférable.
+    const sortieValidee = {
+      id: "sortie-1",
+      reference: "SOR-2026-010",
+      demandeReference: "DEM-2026-010",
+      dateSortie: "2026-11-09",
+      materiel: "Ordinateur portable",
+      categorie: "Informatique",
+      quantite: 4,
+      serviceDemandeur: "Service Gestion Personnel",
+      direction: "Direction des Ressources Humaines",
+      beneficiaire: "Agent",
+      demandeur: "Agent",
+      responsable: "Dépositaire",
+      statut: "Sortie effectuée" as const,
+      justificatif: "Demande",
+      documents: [],
+      lignes: [
+        {
+          documentId: "ligne-1",
+          designation: "Ordinateur portable",
+          quantite: 4,
+          valeurUnitaire: 1_000_000,
+          montant: 4_000_000,
+        },
+      ],
+    };
+    vi.mocked(fetchAllSortiesOrThrow).mockResolvedValue([sortieValidee as never]);
+
+    renderFormulaire("DRH - Service Gestion Personnel");
+
+    fireEvent.click(await screen.findByRole("button", { name: /Matériel/ }));
+
+    expect(
+      await screen.findByRole("option", {
+        name: /Ordinateur portable — disponible : 4/,
+      })
+    ).toBeTruthy();
   });
 
   it("affiche la Direction brute du département quand aucune ne correspond", async () => {

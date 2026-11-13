@@ -24,9 +24,15 @@ import {
   BookOpen,
   List,
   AlertTriangle,
+  Eye,
 } from "lucide-react";
 
-import { fetchAllSortiesOrThrow, fetchEntreesDetail, fetchTransferts } from "../lib/api";
+import {
+  fetchAllSortiesOrThrow,
+  fetchEntreesDetail,
+  fetchTransferts,
+  fetchDirections,
+} from "../lib/api";
 import {
   sortiesPerimetre,
   entreesPerimetre,
@@ -36,11 +42,23 @@ import {
 } from "../lib/movements";
 import { estRemise } from "../lib/remiseSortie";
 import {
-  directionDestinataireDe,
   getStatutTransfertAffiche,
+  libellesDirectionUtilisateur,
+  libelleDeDirection,
 } from "../lib/transferts";
+import {
+  arriveesParDemande,
+  arriveesParTransfert,
+} from "../lib/arriveesDirection";
+import { LigneSortie, transfertEnSortie } from "../lib/sortiesDirection";
+import {
+  MovementDetailModal,
+  MouvementDetailTab,
+} from "./MovementDetailModal";
+import { TransfertDetailModal } from "./TransfertDetailModal";
 import type { User } from "../App";
 import type { SortieRecord, EntreeRecord } from "../lib/movements";
+import type { TransfertRecord } from "../lib/transferts";
 
 interface MiniJournalDirectionProps {
   user: User;
@@ -82,10 +100,18 @@ function montantEntree(e: EntreeRecord): number {
 }
 
 export function MiniJournalDirection({ user }: MiniJournalDirectionProps) {
-  const [sorties, setSorties] = useState<SortieRecord[]>([]);
+  const [sorties, setSorties] = useState<LigneSortie[]>([]);
   const [entrees, setEntrees] = useState<EntreeRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Détail d'une ligne du registre : le MÊME écran que la page Sorties (ordre
+  // de sortie) ou le détail du transfert quand la ligne en provient.
+  const [selected, setSelected] = useState<LigneSortie | null>(null);
+  const [detailTab, setDetailTab] = useState<MouvementDetailTab>("details");
+  const [modalOpen, setModalOpen] = useState(false);
+  const [selectedTransfert, setSelectedTransfert] =
+    useState<TransfertRecord | null>(null);
+  const [transfertOpen, setTransfertOpen] = useState(false);
 
   useEffect(() => {
     let annule = false;
@@ -97,29 +123,22 @@ export function MiniJournalDirection({ user }: MiniJournalDirectionProps) {
         // Les deux registres sont lus EN PARALLÈLE depuis la base Strapi :
         // - arrivées de matériel  -> /api/entrees (module « Arrivée Matériel »)
         // - sorties remises       -> /api/sorties (remises au dépositaire)
-        const [sortiesChargees, resultatEntrees, transfertsCharges] = await Promise.all([
-          fetchAllSortiesOrThrow().catch(() => null),
-          fetchEntreesDetail(),
-          fetchTransferts().catch(() => []),
-        ]);
+        const [sortiesChargees, resultatEntrees, transfertsCharges, directions] =
+          await Promise.all([
+            fetchAllSortiesOrThrow().catch(() => null),
+            fetchEntreesDetail(),
+            fetchTransferts().catch(() => []),
+            // Référentiel des directions : permet de rapprocher l'abréviation du
+            // département (« DRH - … ») du nom porté par les transferts
+            // (« Direction des Ressources Humaines »).
+            fetchDirections().catch(() => []),
+          ]);
         if (annule) return;
 
         const perimetre = {
           role: user.role,
           name: user.name,
           department: user.department,
-        };
-
-        const { direction: directionUtil } = splitDepartement(user.department || "");
-        const orga = (v?: string) => {
-          const x = (v || "").toLowerCase().trim();
-          const y = directionUtil.toLowerCase().trim();
-          if (!x || !y) return false;
-          if (x === y) return true;
-          if (x.startsWith(y + " ") || y.startsWith(x + " ")) return true;
-          if (x.length >= 3 && y.includes(x)) return true;
-          if (y.length >= 3 && x.includes(y)) return true;
-          return false;
         };
 
         const sortiesDirection = sortiesChargees
@@ -131,100 +150,38 @@ export function MiniJournalDirection({ user }: MiniJournalDirectionProps) {
         const entreesBase = resultatEntrees.ok
           ? entreesPerimetre(resultatEntrees.entrees, perimetre)
           : null;
+        // Arrivées par DEMANDE validée : sortie signée 3/3 puis remise au
+        // demandeur. Calcul partagé avec la page Réceptions (même règle,
+        // même périmètre par direction).
+        const contexteArrivees = {
+          department: user.department || "",
+          directions: directions || [],
+        };
         const demandesValidees: EntreeRecord[] =
           user.role === "demandeur"
-            ? (sortiesDirection || [])
-                .filter(
-                  (sortie) =>
-                    !!sortie.demandeReference &&
-                    orga(sortie.direction) &&
-                    (sortie.statut === "Validée" ||
-                      sortie.statut === "Sortie effectuée") &&
-                    sortie.magasinier_signed === true &&
-                    sortie.depositaire_signed === true &&
-                    sortie.logistique_signed === true
-                )
-                .map((sortie) => {
-                  const lignes = sortie.lignes || [];
-                  return {
-                    id: `demande-arrivee-${sortie.id}`,
-                    reference: sortie.demandeReference || sortie.reference,
-                    dateEntree:
-                      sortie.dateSignatureLogistique || sortie.dateSortie,
-                    materiel: sortie.materiel,
-                    categorie: sortie.categorie,
-                    quantite: quantiteSortie(sortie),
-                    fournisseur: "Demande validée — à réceptionner",
-                    numeroFacture: "",
-                    direction: sortie.direction,
-                    service: sortie.serviceDemandeur,
-                    statut: "Validée",
-                    responsable: sortie.demandeur || sortie.beneficiaire,
-                    documents: [],
-                    total: lignes.reduce(
-                      (sum, ligne) => sum + (Number(ligne.montant) || 0),
-                      0
-                    ),
-                    lignes: lignes.map((ligne, index) => ({
-                      numeroOrdre: index + 1,
-                      documentId: ligne.documentId,
-                      designation: ligne.designation,
-                      espece: sortie.categorie,
-                      unite: "unité",
-                      quantite: ligne.quantite,
-                      prixUnitaire: ligne.valeurUnitaire || 0,
-                      montant: ligne.montant || 0,
-                      nomenclature: ligne.materiel?.nomenclature || "",
-                      pieceJustificative: "",
-                      observation: ligne.observations || "",
-                    })),
-                  };
-                })
+            ? arriveesParDemande(sortiesDirection || [], contexteArrivees)
             : [];
 
         // Transferts : arrivée (destination = ma direction) -> entrée ;
-        // départ (origine = ma direction) -> sortie.
-        const transfertsArrivees: EntreeRecord[] = (transfertsCharges || [])
-          .filter(
-            (t) =>
-              getStatutTransfertAffiche(t) === "Validée" &&
-              orga(directionDestinataireDe(t))
-          )
-          .map((t) => ({
-            id: `trf-entree-${t.id}`,
-            reference: t.reference,
-            dateEntree: t.date,
-            materiel: t.materiel,
-            categorie: "Transfert",
-            quantite: t.quantite,
-            fournisseur: "Transfert entrant",
-            numeroFacture: "",
-            direction: directionDestinataireDe(t),
-            service: "",
-            statut: "Validée" as const,
-            responsable: t.createur,
-            documents: [],
-          }));
-        const transfertsSorties: SortieRecord[] = (transfertsCharges || [])
-          .filter(
-            (t) =>
-              getStatutTransfertAffiche(t) === "Validée" && orga(t.direction)
-          )
-          .map((t) => ({
-            id: `trf-sortie-${t.id}`,
-            reference: t.reference,
-            dateSortie: t.date,
-            materiel: t.materiel,
-            categorie: "Transfert",
-            quantite: t.quantite,
-            serviceDemandeur: t.serviceSource,
-            direction: t.direction,
-            beneficiaire: directionDestinataireDe(t),
-            responsable: t.createur,
-            statut: "Sortie effectuée" as const,
-            justificatif: t.motif || "Transfert",
-            documents: [],
-          }));
+        // départ (origine = ma direction) -> sortie. Le périmètre est calculé
+        // sur la direction du compte, y compris quand le département porte
+        // l'abréviation et le transfert le nom complet.
+        const libellesDirection = libellesDirectionUtilisateur(
+          user.department || "",
+          directions || []
+        );
+        const transfertsValides = (transfertsCharges || []).filter(
+          (t) => getStatutTransfertAffiche(t) === "Validée"
+        );
+        const transfertsArrivees: EntreeRecord[] = arriveesParTransfert(
+          transfertsValides,
+          contexteArrivees
+        );
+        // Même composition que la page Sorties : la ligne garde le transfert
+        // d'origine pour ouvrir son détail propre (signatures, PDF).
+        const transfertsSorties: LigneSortie[] = transfertsValides
+          .filter((t) => libelleDeDirection(t.direction, libellesDirection))
+          .map(transfertEnSortie);
 
         const sortiesPerimetreRemises =
           sortiesBase === null ? null : [...sortiesBase, ...transfertsSorties];
@@ -292,6 +249,19 @@ export function MiniJournalDirection({ user }: MiniJournalDirectionProps) {
 
   const totalSorties = sorties.reduce((acc, s) => acc + montantSortie(s), 0);
   const totalArrivees = entrees.reduce((acc, e) => acc + montantEntree(e), 0);
+  const canExport = user.role !== "demandeur";
+
+  /** Ouvre le détail de la ligne : transfert ou ordre de sortie. */
+  const openDetail = (ligne: LigneSortie, tab: MouvementDetailTab = "details") => {
+    if (ligne.transfert) {
+      setSelectedTransfert(ligne.transfert);
+      setTransfertOpen(true);
+      return;
+    }
+    setSelected(ligne);
+    setDetailTab(tab);
+    setModalOpen(true);
+  };
 
   return (
     <Card className="w-full">
@@ -428,6 +398,7 @@ export function MiniJournalDirection({ user }: MiniJournalDirectionProps) {
                       <TableHead className="text-right">Valeur un.</TableHead>
                       <TableHead className="text-right">Montant</TableHead>
                       <TableHead>N° logistique</TableHead>
+                      <TableHead className="w-12" />
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -467,6 +438,15 @@ export function MiniJournalDirection({ user }: MiniJournalDirectionProps) {
                           <TableCell>
                             {premiereLigne?.numeroLogistique || "—"}
                           </TableCell>
+                          <TableCell>
+                            <button
+                              title="Voir détails"
+                              onClick={() => openDetail(s)}
+                              className="p-1.5 rounded text-primary hover:bg-primary/10 transition-colors"
+                            >
+                              <Eye className="h-4 w-4" />
+                            </button>
+                          </TableCell>
                         </TableRow>
                       );
                     })}
@@ -481,6 +461,7 @@ export function MiniJournalDirection({ user }: MiniJournalDirectionProps) {
                       </TableCell>
                       <TableCell />
                       <TableCell />
+                      <TableCell />
                     </TableRow>
                   </TableFooter>
                 </Table>
@@ -489,6 +470,24 @@ export function MiniJournalDirection({ user }: MiniJournalDirectionProps) {
           </TabsContent>
         </Tabs>
       </CardContent>
+
+      {/* Détail d'un transfert de la direction (même écran que la page Sorties) */}
+      <TransfertDetailModal
+        open={transfertOpen}
+        transfert={selectedTransfert}
+        user={user}
+        onClose={() => setTransfertOpen(false)}
+      />
+
+      {/* Détail d'un ordre de sortie (même écran que la page Sorties) */}
+      <MovementDetailModal
+        open={modalOpen}
+        type="sortie"
+        sortie={selected}
+        initialTab={detailTab}
+        canExport={canExport}
+        onClose={() => setModalOpen(false)}
+      />
     </Card>
   );
 }

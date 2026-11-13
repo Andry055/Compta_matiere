@@ -12,10 +12,18 @@
   "pluginOptions": {},
   "attributes": {
     "sortie": {
+      "comment": "Réception d'un ordre de sortie. Nullable : une réception peut porter sur un TRANSFERT entrant (champ `transfert`).",
       "type": "relation",
       "relation": "manyToOne",
       "target": "api::sortie.sortie",
-      "required": true
+      "required": false
+    },
+    "transfert": {
+      "comment": "Transfert inter-directions réceptionné par la direction destinataire (aucune sortie associée).",
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::transfert.transfert",
+      "required": false
     },
     "date_reception": {
       "type": "date",

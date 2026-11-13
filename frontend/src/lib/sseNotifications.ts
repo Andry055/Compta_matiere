@@ -28,6 +28,50 @@ const INITIAL_RECONNECT_DELAY_MS = 1000;
 const MAX_RECONNECT_DELAY_MS = 30000;
 
 /**
+ * Le backend peut être arrêté (redémarrage de Strapi, coupure réseau). Dans ce
+ * cas :
+ * - on n'ouvre aucun EventSource tant que le navigateur se sait hors ligne
+ *   (sinon on génère une rafale de ERR_CONNECTION_REFUSED sans espoir) ;
+ * - on reprend immédiatement dès le retour du réseau ou le réaffichage de
+ *   l'onglet, au lieu d'attendre la fin du délai progressif (jusqu'à 30 s).
+ */
+let veilleReseauInstallee = false;
+
+function navigateurHorsLigne(): boolean {
+  return typeof navigator !== "undefined" && navigator.onLine === false;
+}
+
+function reconnecterImmediatement(): void {
+  if (currentUserId === null || !currentJwt) return;
+  if (eventSource?.readyState === EventSource.OPEN) return;
+  if (reconnectTimeout) {
+    clearTimeout(reconnectTimeout);
+    reconnectTimeout = null;
+  }
+  reconnectAttempts = 0;
+  connectSSE(currentUserId, currentJwt);
+}
+
+function surVisibilite(): void {
+  if (typeof document === "undefined") return;
+  if (document.visibilityState === "visible") reconnecterImmediatement();
+}
+
+function installerVeilleReseau(): void {
+  if (veilleReseauInstallee || typeof window === "undefined") return;
+  veilleReseauInstallee = true;
+  window.addEventListener("online", reconnecterImmediatement);
+  document.addEventListener("visibilitychange", surVisibilite);
+}
+
+function retirerVeilleReseau(): void {
+  if (!veilleReseauInstallee || typeof window === "undefined") return;
+  veilleReseauInstallee = false;
+  window.removeEventListener("online", reconnecterImmediatement);
+  document.removeEventListener("visibilitychange", surVisibilite);
+}
+
+/**
  * Ouvre (ou rouvre) la connexion SSE pour l'utilisateur donné.
  * Appelée à la connexion d'un Demandeur.
  */
@@ -57,6 +101,25 @@ export function connectSSE(userId: number, jwt: string): void {
   isConnecting = true;
   currentJwt = jwt;
   currentUserId = userId;
+  installerVeilleReseau();
+
+  if (navigateurHorsLigne()) {
+    // Navigation hors ligne : ne pas tenter la connexion, la veille réseau
+    // relancera automatiquement dès le retour de la connexion.
+    console.log("[SSE] Navigateur hors ligne, connexion différée");
+    isConnecting = false;
+    connectedUserId = null;
+    return;
+  }
+
+  // Un seul flux à la fois : toute connexion précédente encore en attente
+  // d'ouverture est fermée. Sans cela, un remontage (React StrictMode,
+  // navigation) laissait un flux orphelin ouvert côté serveur — plusieurs
+  // GET /api/sse/stream pour le même utilisateur.
+  if (eventSource) {
+    eventSource.close();
+    eventSource = null;
+  }
 
   const url = new URL(`${API_URL}/api/sse/stream`);
   url.searchParams.set('jwt', jwt);
@@ -102,6 +165,12 @@ export function connectSSE(userId: number, jwt: string): void {
     eventSource = null;
     isConnecting = false;
 
+    if (navigateurHorsLigne()) {
+      // La veille réseau relancera la connexion : inutile de programmer un
+      // essai qui échouerait immédiatement.
+      return;
+    }
+
     reconnectAttempts += 1;
     const delay = Math.min(
       INITIAL_RECONNECT_DELAY_MS * 2 ** (reconnectAttempts - 1),
@@ -144,12 +213,15 @@ export function disconnectSSE(): void {
     eventSource.close();
     eventSource = null;
   }
+  retirerVeilleReseau();
   isConnecting = false;
   reconnectAttempts = 0;
   currentJwt = null;
   currentUserId = null;
   connectedUserId = null;
-  listeners = [];
+  // Les abonnés (onSSEEvent) sont conservés : ils appartiennent aux
+  // composants, qui se désabonnent eux-mêmes. Les effacer ici faisait perdre
+  // silencieusement les notifications après une déconnexion/reconnexion.
 
   console.log('[SSE] Déconnexion terminée, état nettoyé')
 }

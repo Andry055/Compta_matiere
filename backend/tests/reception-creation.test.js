@@ -155,7 +155,15 @@ const appSimule = {
         async findOne({ where } = {}) {
           const user = CONTENEURS['plugin::users-permissions.user'].find((u) => u.id === where.id);
           if (!user) return null;
-          return { id: user.id, role: user.role, direction: user.direction };
+          // `documentId` est indispensable : le contrôleur le résout par l'ID
+          // numérique du JWT pour construire les relations (sinon 403
+          // « Utilisateur introuvable dans la base d'authentification »).
+          return {
+            id: user.id,
+            documentId: user.documentId,
+            role: user.role,
+            direction: user.direction,
+          };
         },
       };
     },
@@ -270,7 +278,7 @@ test.beforeEach(() => {
 
 /* ─── R1 : Réception valide — statut en_cours, lignes créées, reliquat calculé ─── */
 
-test('R1 : réception valide crée une réception en_cours avec lignes et reliquats', async () => {
+test('R1 : réception valide crée une réception avec lignes et reliquats', async () => {
   const user = utilisateur(21);
   const c = ctxAvec(user, {
     data: {
@@ -288,8 +296,11 @@ test('R1 : réception valide crée une réception en_cours avec lignes et reliqu
 
   const res = await controleur.create(c);
 
-  assert.strictEqual(res.data.statut, 'en_cours', 'statut en_cours');
-  assert.strictEqual(res.data.version, 1, 'version 1');
+  // Les deux lignes ont un reliquat > 0 : la sortie n'est pas soldée, le
+  // statut de la réception est donc `partielle` (cf. R9/R10/R18).
+  assert.strictEqual(res.data.statut, 'partielle', 'statut partielle');
+  // Créée en version 1, puis incrémentée par la mise à jour du statut final.
+  assert.strictEqual(res.data.version, 2, 'version incrémentée par le statut');
   assert.strictEqual(receptions().length, 1, 'une réception créée');
   assert.strictEqual(receptionLignes().length, 2, 'deux lignes créées');
   const l1 = receptionLignes().find((l) => l.sortie_ligne === 'l1');
@@ -510,6 +521,12 @@ test('R10 : statut complete quand tous les reliquats cumulés par article = 0', 
 
 test('R11 : reliquat cumulé par article sur plusieurs réceptions', async () => {
   const user = utilisateur(21);
+
+  // Le cumul porte sur l'article l1 : la sortie ne porte que cet article pour
+  // ce scénario (sinon l2, jamais réceptionné, maintiendrait la sortie en
+  // `partielle` — c'est justement le cas couvert par R9).
+  const s1 = sortie('s1');
+  s1.lignes = s1.lignes.filter((l) => l.documentId === 'l1');
 
   // Réception 1 : 1 sur 2 pour m1
   const c1 = ctxAvec(user, {

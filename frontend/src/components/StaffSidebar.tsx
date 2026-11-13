@@ -3,6 +3,7 @@ import {
   ArrowDown,
   ArrowUp,
   List,
+  BookOpen,
   ClipboardList,
   User,
   Package,
@@ -28,6 +29,12 @@ const navItems = [
     icon: ArrowUp,
     key: "exit",
     description: "Gérer les expéditions"
+  },
+  {
+    title: "Journal Comptable",
+    icon: BookOpen,
+    key: "journal",
+    description: "Registre de comptabilité matière"
   },
   {
     title: "Mes Mouvements",

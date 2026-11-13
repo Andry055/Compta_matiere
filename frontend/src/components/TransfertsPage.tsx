@@ -15,9 +15,8 @@ import {
   BadgeCheck,
 } from "lucide-react";
 import { User } from "../App";
-import { splitDepartement } from "../lib/movements";
 import { entreeRecords, EntreeRecord } from "../lib/movements";
-import { fetchEntrees, fetchTransferts } from "../lib/api";
+import { fetchEntrees, fetchTransferts, fetchDirections, type RefOption } from "../lib/api";
 import { getEntreesTransfert } from "../lib/transfers";
 import {
   TransfertRecord,
@@ -30,6 +29,7 @@ import {
   getValidationCount,
   listerTransferts,
   statutTransfertBadge,
+  transfertsDeDirection,
 } from "../lib/transferts";
 import { NewTransfertPage } from "./NewTransfertPage";
 import { TransfertDetailModal } from "./TransfertDetailModal";
@@ -72,6 +72,9 @@ export function TransfertsPage({ user }: TransfertsPageProps) {
     ...getEntreesTransfert(),
     ...entreeRecords,
   ]);
+  // Référentiel : rapproche l'abréviation du département (« DRH ») du nom
+  // complet porté par les transferts.
+  const [directionsRef, setDirectionsRef] = useState<RefOption[]>([]);
 
   // L'administrateur est en consultation seule : il ne crée pas de transfert.
   const canCreate =
@@ -112,6 +115,13 @@ export function TransfertsPage({ user }: TransfertsPageProps) {
         ...(data && data.length > 0 ? data : entreeRecords),
       ]);
     });
+    fetchDirections()
+      .then((refs) => {
+        if (!cancelled) setDirectionsRef(refs || []);
+      })
+      .catch(() => {
+        /* référentiel indisponible : rapprochement sur les libellés bruts */
+      });
     return () => {
       cancelled = true;
     };
@@ -125,25 +135,14 @@ export function TransfertsPage({ user }: TransfertsPageProps) {
 
   const isDemandeur = user?.role === "demandeur";
 
-  // P�rim�tre : le Demandeur ne voit que les transferts concernant sa direction
-  // (origine OU destination), pas l'ensemble des transferts de toutes les directions.
+  // Périmètre (page Demandeur uniquement) : le demandeur ne voit QUE les
+  // transferts concernant SA direction (origine OU destination), jamais
+  // l'ensemble des transferts de toutes les directions. Les autres profils
+  // (dépositaire, logistique, administration) gardent la vue complète.
   const scopedRecords = useMemo(() => {
     if (!isDemandeur) return records;
-    const { direction } = splitDepartement(user?.department || "");
-    const orga = (v?: string) => {
-      const x = (v || "").toLowerCase().trim();
-      const y = direction.toLowerCase().trim();
-      if (!x || !y) return false;
-      if (x === y) return true;
-      if (x.startsWith(y + " ") || y.startsWith(x + " ")) return true;
-      if (x.length >= 3 && y.includes(x)) return true;
-      if (y.length >= 3 && x.includes(y)) return true;
-      return false;
-    };
-    return records.filter(
-      (a) => orga(a.direction) || orga(directionDestinataireDe(a))
-    );
-  }, [records, isDemandeur, user?.department]);
+    return transfertsDeDirection(records, user?.department || "", directionsRef);
+  }, [records, isDemandeur, user?.department, directionsRef]);
 
   const directions = useMemo(
     () =>

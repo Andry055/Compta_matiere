@@ -204,6 +204,20 @@ export interface EntreeRecord {
   statutServeur?: string;
   /** Vrai si l'entrée a été rejetée (statut serveur rejetee). */
   rejetee?: boolean;
+  /**
+   * Détenteur du matériel (nom de la personne qui le détient réellement) :
+   * renseigné sur les arrivées issues d'une sortie de demande, il s'affiche
+   * dans la case « Responsable » du détail.
+   */
+  detenteur?: string;
+  /**
+   * Provenance d'une arrivée reconstituée à partir d'un autre document :
+   *  - `sortie`   : ordre de sortie d'une demande validée (arrivée à réceptionner) ;
+   *  - `transfert`: transfert validé dont la direction destinataire est la nôtre.
+   * Ces arrivées n'existent pas dans `/api/entrees` : `id` permet de relire la
+   * source en base (PDF, signatures, historique) au lieu de données locales.
+   */
+  origine?: { type: "sortie" | "transfert"; id: string };
 }
 
 /** Ligne matérielle d'une sortie, utile au magasinier pour la vérification

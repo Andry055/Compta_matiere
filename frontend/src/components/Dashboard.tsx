@@ -22,10 +22,9 @@ import { useEffect, useState, type CSSProperties } from "react";
 import { User } from "../App";
 import { AllEquipmentModal } from "./AllEquipmentModal";
 import {
-  entreeRecords,
-  sortieRecords,
   getStatistiquesSorties,
   sortiesPerimetre,
+  entreesPerimetre,
   getStatutEntreeAffiche,
   statutEntreeBadge,
   ActivityItem,
@@ -35,10 +34,10 @@ import {
   construireActiviteRecente,
   moisCourant,
   entreeDuMois,
+  type DashboardLive,
 } from "../lib/useDashboardLive";
 import { Message } from "./ui/message";
 import {
-  getDemandesForUser,
   getStatsDemandes,
   getActiviteDemandeur,
   getRepartitionDemandes,
@@ -73,15 +72,24 @@ function getActivityIcon(type: ActivityItem["type"]) {
 function DemandeurDashboard({
   user,
   live,
+  dash,
 }: {
   user?: User;
   /** Stock réel lu par le hook partagé useMaterialsLive (UN SEUL appel par écran). */
   live: UseMaterialsLiveResult;
+  /** Journal réel (demandes, sorties, entrées) lu sur le backend Strapi. */
+  dash: DashboardLive;
 }) {
-  const demandes = getDemandesForUser(user);
+  // Aucune donnée de démonstration : demandes, sorties et entrées viennent de
+  // la base. Le serveur restreint déjà les demandes du demandeur à sa personne
+  // / sa direction (contrôleur demande) et les sorties au même périmètre.
+  const demandes = dash.demandes;
   const stats = getStatsDemandes(demandes);
-  const mesSorties = sortiesPerimetre(sortieRecords, user);
+  const mesSorties = sortiesPerimetre(dash.sorties, user);
   const statsSorties = getStatistiquesSorties(mesSorties);
+  // Entrées du périmètre : la page Réceptions et le mini-journal affichent
+  // exactement les mêmes lignes.
+  const mesEntrees = entreesPerimetre(dash.entrees, user);
 
   // Stock RÉEL alimenté en quasi temps réel par le hook partagé useMaterialsLive
   const {
@@ -105,7 +113,7 @@ function DemandeurDashboard({
     .reduce((somme, m) => somme + (m.quantiteStock ?? 0), 0);
 
   // Entrées récentes consultables (signées / en cours de signature)
-  const entreesRecentes = entreeRecords.filter((e) => {
+  const entreesRecentes = mesEntrees.filter((e) => {
     const statut = getStatutEntreeAffiche(e);
     return statut === "Validée" || statut === "Partiellement signée";
   }).length;
@@ -113,8 +121,7 @@ function DemandeurDashboard({
   // Alertes : demandes en attente + entrées rejetées
   const alertes =
     stats.enAttente +
-    entreeRecords.filter((e) => getStatutEntreeAffiche(e) === "Rejetée")
-      .length;
+    mesEntrees.filter((e) => getStatutEntreeAffiche(e) === "Rejetée").length;
 
   const activites = getActiviteDemandeur(demandes, mesSorties);
   const repartition = getRepartitionDemandes(demandes);
@@ -201,6 +208,10 @@ function DemandeurDashboard({
           {messageErreur ||
             "Stock momentanément indisponible (serveur injoignable) — l'indicateur « Équipements disponibles » est incomplet."}
         </Message>
+      )}
+
+      {dash.messageErreur && (
+        <Message variant="warning">{dash.messageErreur}</Message>
       )}
 
       {/* Header */}
@@ -367,12 +378,12 @@ export function Dashboard({ user }: { user?: User }) {
   const isDemandeur = user?.role === "demandeur";
 
   // Données RÉELLES du tableau de bord (journal, sorties, demandes, référentiel).
-  // Appelé sans condition pour respecter la règle des hooks ; désactivé pour le
-  // profil Demandeur, dont l'écran dédié ne lit pas le journal.
-  const dash = useDashboardLive(!isDemandeur);
+  // Appelé sans condition pour respecter la règle des hooks : l'écran Demandeur
+  // lit lui aussi la base (demandes, sorties, arrivées de sa direction).
+  const dash = useDashboardLive(true);
 
   if (isDemandeur) {
-    return <DemandeurDashboard user={user} live={live} />;
+    return <DemandeurDashboard user={user} live={live} dash={dash} />;
   }
 
   const { entrees, sorties, demandes, nbFournisseurs } = dash;

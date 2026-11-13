@@ -5,14 +5,31 @@ import { EntriesPage } from "./EntriesPage";
 import type { EntreeRecord } from "../lib/movements";
 import type { User } from "../App";
 
-const { fetchEntreesDetailMock, transfertsMock } = vi.hoisted(() => ({
+const {
+  fetchEntreesDetailMock,
+  transfertsMock,
+  fetchTransfertsMock,
+  fetchDirectionsMock,
+  fetchSortiesMock,
+} = vi.hoisted(() => ({
   fetchEntreesDetailMock: vi.fn(),
   transfertsMock: vi.fn(() => []),
+  fetchTransfertsMock: vi.fn(async () => []),
+  fetchDirectionsMock: vi.fn(async () => [
+    { nom: "Direction des Ressources Humaines", abbreviation: "DRH" },
+  ]),
+  fetchSortiesMock: vi.fn(async () => []),
 }));
 
 vi.mock("../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/api")>();
-  return { ...actual, fetchEntreesDetail: fetchEntreesDetailMock };
+  return {
+    ...actual,
+    fetchEntreesDetail: fetchEntreesDetailMock,
+    fetchTransferts: fetchTransfertsMock,
+    fetchDirections: fetchDirectionsMock,
+    fetchAllSortiesOrThrow: fetchSortiesMock,
+  };
 });
 
 vi.mock("../lib/transfers", async (importOriginal) => {
@@ -28,6 +45,14 @@ beforeEach(() => {
   fetchEntreesDetailMock.mockReset();
   transfertsMock.mockReset();
   transfertsMock.mockReturnValue([]);
+  fetchTransfertsMock.mockReset();
+  fetchTransfertsMock.mockResolvedValue([]);
+  fetchDirectionsMock.mockReset();
+  fetchDirectionsMock.mockResolvedValue([
+    { nom: "Direction des Ressources Humaines", abbreviation: "DRH" },
+  ]);
+  fetchSortiesMock.mockReset();
+  fetchSortiesMock.mockResolvedValue([]);
 });
 
 const demandeur: User = {
@@ -71,6 +96,77 @@ describe("Réceptions — données Strapi", () => {
     expect(screen.queryByText("TRF-LOCAL")).toBeNull();
     expect(screen.getByText("Source : base Arrivée matériel (Strapi)")).toBeTruthy();
     expect(screen.getByText("Tableau des entrées (1)")).toBeTruthy();
+  });
+
+  it("ajoute les arrivées par transfert validé destiné à la direction", async () => {
+    fetchEntreesDetailMock.mockResolvedValue({ ok: true, entrees: [] });
+    fetchTransfertsMock.mockResolvedValue([
+      {
+        id: "trf-1",
+        reference: "TRF-2026-001",
+        date: "2026-11-10",
+        direction: "Direction Financière",
+        directionDestinataire: "Direction des Ressources Humaines",
+        serviceSource: "Service Budget",
+        serviceDestinataire: "",
+        materiel: "Onduleur 650VA",
+        materielReference: "12",
+        quantite: 3,
+        motif: "Transfert",
+        observation: "",
+        createur: "Createur Test",
+        createurEmail: "createur@example.mg",
+        responsables: {
+          responsableTransfert: "R",
+          depositaire: "D",
+          logistique: "L",
+        },
+        validations: {
+          responsableTransfert: { date: "2026-11-10", signataire: "R" },
+          depositaire: { date: "2026-11-11", signataire: "D" },
+          logistique: { date: "2026-11-12", signataire: "L" },
+        },
+        statut: "Validée",
+        historique: [],
+      },
+    ]);
+
+    render(<EntriesPage user={demandeur} />);
+
+    expect(await screen.findByText("TRF-2026-001")).toBeTruthy();
+    expect(screen.getByText("Transfert entrant")).toBeTruthy();
+    expect(screen.getByText("Tableau des entrées (1)")).toBeTruthy();
+  });
+
+  it("ajoute les arrivées par demande validée de la direction", async () => {
+    fetchEntreesDetailMock.mockResolvedValue({ ok: true, entrees: [] });
+    fetchSortiesMock.mockResolvedValue([
+      {
+        id: "sortie-1",
+        reference: "SOR-2026-004",
+        demandeReference: "DEM-2026-009",
+        dateSortie: "2026-11-08",
+        dateSignatureLogistique: "2026-11-09",
+        materiel: "Ramette A4",
+        categorie: "Fourniture",
+        quantite: 5,
+        direction: "Direction des Ressources Humaines",
+        serviceDemandeur: "Service du Personnel",
+        demandeur: "Demandeur Test",
+        beneficiaire: "Demandeur Test",
+        statut: "Sortie effectuée",
+        magasinier_signed: true,
+        depositaire_signed: true,
+        logistique_signed: true,
+        lignes: [],
+        documents: [],
+      },
+    ]);
+
+    render(<EntriesPage user={demandeur} />);
+
+    expect(await screen.findByText("DEM-2026-009")).toBeTruthy();
+    expect(screen.getByText("Demande validée — à réceptionner")).toBeTruthy();
   });
 
   it("garde une réponse base vide comme vide et ne présente pas les données locales comme serveur", async () => {

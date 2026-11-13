@@ -243,6 +243,137 @@ export function directionDestinataireDe(a: TransfertRecord): string {
   return (a.directionDestinataire || "").trim() || a.direction;
 }
 
+// ---------------------------------------------------------------------------
+// PÉRIMÈTRE DIRECTION
+//
+// Un transfert concerne DEUX directions : celle d'origine (`direction`) et la
+// direction destinataire. Un utilisateur ne doit voir que les transferts de SA
+// direction (origine OU destination), jamais l'ensemble des transferts de
+// toutes les directions.
+//
+// Le libellé porté par un transfert est le NOM complet de la direction
+// (« Direction des Ressources Humaines ») alors que le `department` du compte
+// porte souvent l'ABRÉVIATION (« DRH - Service Gestion Personnel »). Le
+// rapprochement se fait donc sur la direction du référentiel quand elle est
+// fournie, en plus des libellés bruts.
+// ---------------------------------------------------------------------------
+
+export interface DirectionRef {
+  nom?: string;
+  abbreviation?: string;
+}
+
+/** Normalise un libellé : minuscules, sans accents, espaces uniques. */
+function normaliserLibelle(valeur?: string): string {
+  return (valeur || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Libellés acceptés pour la direction de l'utilisateur : le nom et
+ * l'abréviation du référentiel (si la direction est retrouvée), plus la
+ * composante Direction du département. « DRH … » et « Direction des
+ * Ressources Humaines … » désignent ainsi la même direction.
+ */
+export function libellesDirectionUtilisateur(
+  department?: string,
+  directions: DirectionRef[] = []
+): string[] {
+  const departement = (department || "").trim();
+  if (!departement) return [];
+  const composante = departement.split(" - ")[0].trim();
+  const cible = normaliserLibelle(composante);
+  const departementNormalise = normaliserLibelle(departement);
+
+  const correspondance = directions.find(
+    (d) =>
+      (!!d.abbreviation && normaliserLibelle(d.abbreviation) === cible) ||
+      (!!d.nom && normaliserLibelle(d.nom) === cible) ||
+      (!!d.nom && normaliserLibelle(d.nom) === departementNormalise)
+  );
+
+  return Array.from(
+    new Set(
+      [
+        composante,
+        correspondance?.nom,
+        correspondance?.abbreviation,
+      ].filter((v): v is string => !!v && v.trim() !== "")
+    )
+  );
+}
+
+/** Vrai si `valeur` désigne l'une des directions de `libelles`. */
+export function libelleDeDirection(
+  valeur: string | undefined,
+  libelles: string[]
+): boolean {
+  const x = normaliserLibelle(valeur);
+  if (!x) return false;
+  return libelles.some((libelle) => {
+    const y = normaliserLibelle(libelle);
+    if (!y) return false;
+    if (x === y) return true;
+    if (x.startsWith(y + " ") || y.startsWith(x + " ")) return true;
+    if (x.length >= 3 && y.includes(x)) return true;
+    if (y.length >= 3 && x.includes(y)) return true;
+    return false;
+  });
+}
+
+/** Transferts concernant la direction de l'utilisateur (origine OU destination). */
+export function transfertsDeDirection(
+  transferts: TransfertRecord[],
+  department?: string,
+  directions: DirectionRef[] = []
+): TransfertRecord[] {
+  const libelles = libellesDirectionUtilisateur(department, directions);
+  if (libelles.length === 0) return [];
+  return transferts.filter(
+    (t) =>
+      libelleDeDirection(t.direction, libelles) ||
+      libelleDeDirection(directionDestinataireDe(t), libelles)
+  );
+}
+
+/**
+ * Transferts VALIDÉS (3/3 signatures) ARRIVANT dans la direction de
+ * l'utilisateur : ce sont eux qui doivent apparaître dans le mini-journal
+ * (arrivées) et dans l'écran de réception physique.
+ */
+export function transfertsArrivesDansDirection(
+  transferts: TransfertRecord[],
+  department?: string,
+  directions: DirectionRef[] = []
+): TransfertRecord[] {
+  const libelles = libellesDirectionUtilisateur(department, directions);
+  if (libelles.length === 0) return [];
+  return transferts.filter(
+    (t) =>
+      getStatutTransfertAffiche(t) === "Validée" &&
+      libelleDeDirection(directionDestinataireDe(t), libelles)
+  );
+}
+
+/** Transferts VALIDÉS quittant la direction de l'utilisateur (origine). */
+export function transfertsPartantDeDirection(
+  transferts: TransfertRecord[],
+  department?: string,
+  directions: DirectionRef[] = []
+): TransfertRecord[] {
+  const libelles = libellesDirectionUtilisateur(department, directions);
+  if (libelles.length === 0) return [];
+  return transferts.filter(
+    (t) =>
+      getStatutTransfertAffiche(t) === "Validée" &&
+      libelleDeDirection(t.direction, libelles)
+  );
+}
+
 export function creerTransfert(
   input: NouveauTransfert
 ): TransfertRecord {

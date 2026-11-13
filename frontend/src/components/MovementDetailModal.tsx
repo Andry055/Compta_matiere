@@ -23,13 +23,11 @@ import {
   getSortieChain,
   getEntreeTrace,
   getSortieTrace,
-  getSignaturesEntree,
   getSignatureCount,
   getStatutEntreeAffiche,
   getOrdreEntreeDocument,
   formatMontant,
   TYPE_OPERATION_LABELS,
-  SIGNATURE_ROLE_LABELS,
 } from "../lib/movements";
 import { QRCodeSVG } from "qrcode.react";
 import { Message } from "./ui/message";
@@ -47,6 +45,9 @@ import {
   genererPdfOrdreEntree,
   genererExcelOrdreEntree,
 } from "../lib/ordreDocument";
+import {
+  rafraichirArrivee,
+} from "../lib/arriveesDirection";
 
 /** Libellé d'une demande associée : référence DEM-AAAA-NNN si connue */
 function demandeLabel(id?: number): string {
@@ -108,6 +109,29 @@ function getStatusColor(statut: string) {
   }
 }
 
+/**
+ * Libellés des trois validations, identiques à ceux imprimés sur l'Ordre
+ * d'entrée (PDF) : Dépositaire, Magasinier, Chef logistique. Les anciens
+ * intitulés « Chef de service 1 / 2 » ne sont plus affichés.
+ */
+const ROLES_VALIDATION_ENTREE: Array<{
+  key: "depositaire" | "chefService1" | "chefService2";
+  label: string;
+}> = [
+  { key: "depositaire", label: "Dépositaire du service" },
+  { key: "chefService1", label: "Magasinier" },
+  { key: "chefService2", label: "Chef logistique" },
+];
+
+function signaturesEntreeAffichees(e: EntreeRecord) {
+  return ROLES_VALIDATION_ENTREE.map(({ key, label }) => ({
+    key,
+    label,
+    signed: !!e.signatures?.[key],
+    date: e.signatures?.[key],
+  }));
+}
+
 function InfoField({ label, value }: { label: string; value: string | number }) {
   return (
     <div>
@@ -120,7 +144,7 @@ function InfoField({ label, value }: { label: string; value: string | number }) 
 export function MovementDetailModal({
   open,
   type,
-  entree,
+  entree: entreeProp,
   sortie,
   initialTab = "details",
   canExport = false,
@@ -137,12 +161,39 @@ export function MovementDetailModal({
   const [erreur, setErreur] = useState("");
   // Force le re-render quand le prop `entree` est muté après signature
   const [, forceRender] = useState(0);
+  // Arrivée reconstituée (transfert / demande) : version relue en base, pour
+  // afficher les signatures et le PDF conformes au document serveur.
+  const [entreeRafraichie, setEntreeRafraichie] = useState<EntreeRecord | null>(
+    null
+  );
 
   useEffect(() => {
     if (open) setTab(initialTab);
   }, [open, initialTab]);
 
-  if (!open || (!entree && !sortie)) return null;
+  const origineType = entreeProp?.origine?.type;
+  const origineId = entreeProp?.origine?.id;
+  useEffect(() => {
+    setEntreeRafraichie(null);
+    if (!open || type !== "entree" || !entreeProp?.origine) return;
+    let annule = false;
+    rafraichirArrivee(entreeProp)
+      .then((fraiche) => {
+        if (!annule) setEntreeRafraichie(fraiche);
+      })
+      .catch(() => {
+        // Repli silencieux : la ligne déjà chargée reste affichée.
+      });
+    return () => {
+      annule = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, type, entreeProp?.id, origineType, origineId]);
+
+  if (!open || (!entreeProp && !sortie)) return null;
+
+  /** Arrivée affichée : version serveur si disponible, sinon la ligne reçue. */
+  const entree = entreeRafraichie ?? entreeProp ?? null;
 
   const record = type === "entree" ? entree : sortie;
   if (!record) return null;
@@ -338,7 +389,11 @@ export function MovementDetailModal({
     try {
       // Le document est construit depuis l'entrée RELUE en base (relations
       // direction/service, champs administratifs, lignes et signatures à jour).
-      const fraiche = await fetchEntreeParId(entree.id).catch(() => entree);
+      // Pour une arrivée reconstituée (transfert / demande), la source est
+      // l'ordre de sortie ou le transfert : on relit CE document côté serveur.
+      const fraiche = entree.origine
+        ? await rafraichirArrivee(entree).catch(() => entree)
+        : await fetchEntreeParId(entree.id).catch(() => entree);
       await genererPdfOrdreEntree(construireOrdreEntree(fraiche), action);
     } catch {
       setErreur("Génération du PDF impossible.");
@@ -353,7 +408,9 @@ export function MovementDetailModal({
     setBusyDoc("excel");
     setErreur("");
     try {
-      const fraiche = await fetchEntreeParId(entree.id).catch(() => entree);
+      const fraiche = entree.origine
+        ? await rafraichirArrivee(entree).catch(() => entree)
+        : await fetchEntreeParId(entree.id).catch(() => entree);
       await genererExcelOrdreEntree(construireOrdreEntree(fraiche));
     } catch {
       setErreur("Génération du fichier Excel impossible.");
@@ -597,18 +654,37 @@ export function MovementDetailModal({
                       label="Signatures"
                       value={`${getSignatureCount(entree!)} / 3`}
                     />
-                    <InfoField label="Responsable" value={entree!.responsable} />
+                    <InfoField
+                      label="Responsable"
+                      value={
+                        entree!.detenteur ||
+                        entree!.responsable ||
+                        "—"
+                      }
+                    />
                     <InfoField
                       label="Dépositaire du service"
-                      value={entree!.affectations?.depositaire || "—"}
+                      value={
+                        entree!.signataires?.depositaire ||
+                        entree!.affectations?.depositaire ||
+                        "—"
+                      }
                     />
                     <InfoField
-                      label="Chef de service 1"
-                      value={entree!.affectations?.chefService1 || "—"}
+                      label="Magasinier"
+                      value={
+                        entree!.signataires?.chefService1 ||
+                        entree!.affectations?.chefService1 ||
+                        "—"
+                      }
                     />
                     <InfoField
-                      label="Chef de service 2"
-                      value={entree!.affectations?.chefService2 || "—"}
+                      label="Chef logistique"
+                      value={
+                        entree!.signataires?.chefService2 ||
+                        entree!.affectations?.chefService2 ||
+                        "—"
+                      }
                     />
                   </>
                 ) : (
@@ -687,7 +763,7 @@ export function MovementDetailModal({
               )}
 
               <div className="grid gap-3 sm:grid-cols-3">
-                {getSignaturesEntree(entree!).map((signature, idx) => {
+                {signaturesEntreeAffichees(entree!).map((signature, idx) => {
                   const signataireNom =
                     entree!.signataires?.[
                       signature.key === "depositaire"
@@ -711,7 +787,7 @@ export function MovementDetailModal({
                   // Ordre du workflow : les étapes précédentes doivent être signées
                   const precedenteSignee =
                     idx === 0 ||
-                    getSignaturesEntree(entree!)
+                    signaturesEntreeAffichees(entree!)
                       .slice(0, idx)
                       .every((s) => s.signed);
                   return (
@@ -790,8 +866,8 @@ export function MovementDetailModal({
               ) : (
                 <Message variant="info" size="sm" icon={PenTool}>
                   L'entrée n'est validée que lorsque les 3 signatures sont réunies
-                  (3/3). Ordre : Dépositaire → Chef de service 1 → Chef de service
-                  2. Une signature enregistrée n'est jamais modifiable.
+                  (3/3). Ordre : Dépositaire → Magasinier → Chef logistique. Une
+                  signature enregistrée n'est jamais modifiable.
                 </Message>
               )}
 
@@ -824,7 +900,11 @@ export function MovementDetailModal({
                         </h3>
                         <p className="text-xs text-muted-foreground mt-1">
                           Signature «{" "}
-                          {confirmRole.replace(/_/g, " ")}
+                          {confirmRole === "depositaire"
+                            ? "Dépositaire du service"
+                            : confirmRole === "chef_service_1"
+                            ? "Magasinier"
+                            : "Chef logistique"}
                           » au nom de {user?.name}. Action tracée et non
                           modifiable.
                         </p>

@@ -9,11 +9,12 @@
  * nom ne correspond pas à une route core — ce qui rend les routes « custom »
  * déclarées dans la config du router… silencieusement inaccessibles.
  *
- * Lecture publique (comme direction / service / entree) : find / findOne.
- * Les endpoints d'écriture exigent une session + la permission correspondante
- * (accordée dans src/index.js) ; le contrôle métier (workflow 3 signatures,
- * ou 4 pour les enregistrements historiques, et rôle du signataire) est
- * appliqué dans le contrôleur.
+ * Lecture authentifiée : find / findOne. La session est nécessaire pour
+ * appliquer le périmètre « transfert de direction » à un Demandeur (voir le
+ * contrôleur) ; les permissions de lecture sont accordées dans src/index.js.
+ * Les endpoints d'écriture exigent une session + la permission correspondante ;
+ * le contrôle métier (workflow 3 signatures, ou 4 pour les enregistrements
+ * historiques, et rôle du signataire) est appliqué dans le contrôleur.
  */
 
 const UID = 'api::transfert.transfert';
@@ -24,17 +25,13 @@ module.exports = {
       method: 'GET',
       path: '/transferts',
       handler: 'transfert.find',
-      config: {
-        auth: false,
-      },
     },
     {
       method: 'GET',
-      path: '/transferts/:documentId',
+      // Le handler core `findOne` lit `ctx.params.id` : garder le nom
+      // `:id` (sinon toute lecture unitaire répond 404).
+      path: '/transferts/:id',
       handler: 'transfert.findOne',
-      config: {
-        auth: false,
-      },
     },
     {
       method: 'POST',

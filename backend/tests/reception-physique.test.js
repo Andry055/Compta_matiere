@@ -24,6 +24,7 @@ const TABLES = {
   'api::reception-physique.reception-physique': [],
   'api::sortie.sortie': [],
   'api::direction.direction': [],
+  'api::transfert.transfert': [],
 };
 
 let compteurDocument = 0;
@@ -67,6 +68,14 @@ const RECEPTIONS_SEED = [
   { document_id: 'r2', sortie: { documentId: 's_se_dlog', direction: { documentId: 'd_dlog' } }, date_reception: '2026-10-24T10:00:00.000Z', statut: 'anomalie', quantite_prevue: 5, quantite_recue: 3, utilisateur: 'Autre Utilisateur' },
 ];
 
+// Transferts inter-directions : l'un arrive en DRH (validé), un autre est
+// destiné à la Direction Financière, un dernier n'est pas encore validé.
+const TRANSFERTS_SEED = [
+  { document_id: 't_drh', reference: 'TRF-2026-001', statut: 'validee', direction: 'Direction Financière', direction_destinataire: 'Direction des Ressources Humaines', service_source: 'Service Comptabilité', materiel: 'Ordinateur portable', quantite: 2 },
+  { document_id: 't_df', reference: 'TRF-2026-002', statut: 'validee', direction: 'Direction des Ressources Humaines', direction_destinataire: 'Direction Financière', service_source: 'Service Gestion Personnel', materiel: 'Imprimante', quantite: 1 },
+  { document_id: 't_attente', reference: 'TRF-2026-003', statut: 'en_attente', direction: 'Direction Financière', direction_destinataire: 'Direction des Ressources Humaines', service_source: 'Service Comptabilité', materiel: 'Scanner', quantite: 1 },
+];
+
 /* ══════════════════════════════════════════ Helpers de correspondance ═══════════════════════════════════════════════════════════ */
 
 function correspondRich(entite, filtres) {
@@ -97,6 +106,7 @@ function reinitialiser() {
   for (const t of Object.values(TABLES)) t.length = 0;
   TABLES['api::direction.direction'].push(...DIRECTIONS_SEED.map((d) => ({ ...d })));
   TABLES['api::sortie.sortie'].push(...SORTIES_SEED.map((s) => ({ ...s })));
+  TABLES['api::transfert.transfert'].push(...TRANSFERTS_SEED.map((t) => ({ ...t })));
   TABLES['api::reception-physique.reception-physique'].push(...RECEPTIONS_SEED.map((r) => ({ ...r })));
   compteurDocument = 0;
   appelsSuper.create = 0;
@@ -506,8 +516,17 @@ test('Test 8 — Liste et filtrage par direction (find)', async () => {
   assert.strictEqual(appelsSuper.find, 1, 'super.find doit être appelé');
   assert.ok(ctx.query.filters, 'un filtre doit être construit');
   assert.deepStrictEqual(ctx.query.filters, {
-    sortie: { direction: { documentId: { $in: ['d_drh'] } } },
-  }, 'le filtre de direction doit cibler la direction du demandeur');
+    $or: [
+      { sortie: { direction: { documentId: { $in: ['d_drh'] } } } },
+      {
+        transfert: {
+          direction_destinataire: {
+            $in: ['Direction des Ressources Humaines'],
+          },
+        },
+      },
+    ],
+  }, 'le filtre de direction doit cibler la direction du demandeur (sorties ET transferts entrants)');
 });
 
 test('Test 8bis — findOne : réception de la direction du demandeur autorisée', async () => {
@@ -863,4 +882,113 @@ test('Test 20 — Double réception sur la même sortie autorisée (pas d\'idemp
   const resultat2 = await controleur.create(ctx2);
   assert.strictEqual(ctx2.status, 201, 'deuxième réception autorisée (pas d\'idempotence backend)');
   assert.strictEqual(appelsSuper.create, 2, 'super.create appelé deux fois');
+});
+
+/* ══════════════════════ Réception physique d'un TRANSFERT entrant ══════════════════════ */
+
+test('Test 21 — réception d\'un transfert validé arrivant dans la direction (201)', async () => {
+  reinitialiser();
+
+  const demandeur = UTILISATEURS.find((u) => u.roleType === 'demandeur'); // DRH
+  const ctx = contexteAppel(
+    {
+      transfertId: 't_drh',
+      date_reception: '2026-10-25T10:00:00.000Z',
+      statut: 'conforme',
+      // Quantité volontairement fausse : le serveur impose celle du transfert.
+      quantite_prevue: 999,
+      quantite_recue: 2,
+      utilisateur: demandeur.username,
+    },
+    demandeur
+  );
+
+  await controleur.create(ctx);
+
+  assert.strictEqual(ctx.status, 201, 'la réception d\'un transfert entrant doit réussir');
+  assert.strictEqual(appelsSuper.create, 1, 'super.create doit être appelé');
+  const donnees = ctx.request.body.data;
+  assert.strictEqual(donnees.transfert, 't_drh', 'transfertId converti en relation transfert');
+  assert.strictEqual(donnees.transfertId, undefined, 'transfertId retiré du corps');
+  assert.strictEqual(donnees.sortie, undefined, 'aucune sortie associée à un transfert');
+  assert.strictEqual(donnees.quantite_prevue, 2, 'quantité prévue = quantité autoritaire du transfert');
+});
+
+test('Test 22 — transfert destiné à une AUTRE direction refusé (403)', async () => {
+  reinitialiser();
+
+  const demandeur = UTILISATEURS.find((u) => u.roleType === 'demandeur'); // DRH
+  const ctx = contexteAppel(
+    {
+      transfertId: 't_df', // destination : Direction Financière
+      date_reception: '2026-10-25T10:00:00.000Z',
+      statut: 'conforme',
+      quantite_prevue: 1,
+      quantite_recue: 1,
+      utilisateur: demandeur.username,
+    },
+    demandeur
+  );
+
+  const resultat = await controleur.create(ctx);
+
+  assert.strictEqual(ctx.status, 403, '403 attendu pour un transfert d\'une autre direction');
+  assert.match(resultat.error.message, /destiné à votre direction/);
+  assert.strictEqual(appelsSuper.create, 0, 'super.create ne doit pas être appelé');
+});
+
+test('Test 23 — transfert non validé refusé (400)', async () => {
+  reinitialiser();
+
+  const demandeur = UTILISATEURS.find((u) => u.roleType === 'demandeur');
+  const ctx = contexteAppel(
+    {
+      transfertId: 't_attente',
+      date_reception: '2026-10-25T10:00:00.000Z',
+      statut: 'conforme',
+      quantite_prevue: 1,
+      quantite_recue: 1,
+      utilisateur: demandeur.username,
+    },
+    demandeur
+  );
+
+  const resultat = await controleur.create(ctx);
+
+  assert.strictEqual(ctx.status, 400, '400 attendu pour un transfert non validé');
+  assert.match(resultat.error.message, /trois signatures/);
+  assert.strictEqual(appelsSuper.create, 0, 'super.create ne doit pas être appelé');
+});
+
+test('Test 24 — transfert déjà réceptionné refusé (409)', async () => {
+  reinitialiser();
+
+  TABLES['api::reception-physique.reception-physique'].push({
+    document_id: 'r_trf',
+    transfert: { documentId: 't_drh' },
+    date_reception: '2026-10-24T10:00:00.000Z',
+    statut: 'conforme',
+    quantite_prevue: 2,
+    quantite_recue: 2,
+    utilisateur: 'Randriamampionona Tolotra',
+  });
+
+  const demandeur = UTILISATEURS.find((u) => u.roleType === 'demandeur');
+  const ctx = contexteAppel(
+    {
+      transfertId: 't_drh',
+      date_reception: '2026-10-25T10:00:00.000Z',
+      statut: 'conforme',
+      quantite_prevue: 2,
+      quantite_recue: 2,
+      utilisateur: demandeur.username,
+    },
+    demandeur
+  );
+
+  const resultat = await controleur.create(ctx);
+
+  assert.strictEqual(ctx.status, 409, '409 attendu pour un transfert déjà réceptionné');
+  assert.match(resultat.error.message, /déjà été réceptionné/);
+  assert.strictEqual(appelsSuper.create, 0, 'super.create ne doit pas être appelé');
 });

@@ -32,6 +32,22 @@ const EVENT_TYPE_PAR_ROLE = {
 };
 
 /**
+ * Événements de la réception physique (le dépositaire est destinataire).
+ *
+ * Ces types ne sont pas déduits d'un rôle : ils décrivent l'état de la
+ * réception et sont passés tels quels à `creerEntrees` par le contrôleur
+ * `reception` (`reception_partielle`, `reception_complete`, `anomalie_*`).
+ * Sans cette table, la création d'une réception échouait en 500 avec
+ * « Rôle de destinataire inconnu pour l'outbox ».
+ */
+const EVENT_TYPE_RECEPTION = {
+  reception_partielle: 'reception_partielle',
+  reception_complete: 'reception_complete',
+  anomalie_ouverte: 'anomalie_ouverte',
+  anomalie_resolue: 'anomalie_resolue',
+};
+
+/**
  * Mappe le paramètre de rôle (clé EVENT_TYPE_PAR_ROLE) vers le rôle métier réel
  * pour le champ recipientRole en base.
  */
@@ -41,6 +57,11 @@ const ROLE_REEL_PAR_PARAM = {
   demandeur: 'demandeur',
   depositaire_preparation_terminee: 'depositaire',
   depositaire_preparation_rejetee: 'depositaire',
+  // Réception physique : toujours notifiée au dépositaire.
+  reception_partielle: 'depositaire',
+  reception_complete: 'depositaire',
+  anomalie_ouverte: 'depositaire',
+  anomalie_resolue: 'depositaire',
 };
 
 const OUTBOX_UID = 'api::notification-outbox.notification-outbox';
@@ -76,7 +97,9 @@ function cleUniciteSortie(eventType, sortieDocumentId, recipientId) {
  * @returns {Promise<void>}
  */
 async function creerEntrees(app, sortieDocumentId, destinataires, role, payload) {
-  const eventType = EVENT_TYPE_PAR_ROLE[role];
+  // Un rôle métier (EVENT_TYPE_PAR_ROLE) ou un événement de réception
+  // (EVENT_TYPE_RECEPTION) ; tout le reste est une vraie erreur d'appel.
+  const eventType = EVENT_TYPE_PAR_ROLE[role] || EVENT_TYPE_RECEPTION[role];
   if (!eventType) {
     throw new Error(`Rôle de destinataire inconnu pour l'outbox : ${role}`);
   }
@@ -408,6 +431,7 @@ module.exports = {
   TABLE_OUTBOX,
   MAX_TENTATIVES,
   EVENT_TYPE_PAR_ROLE,
+  EVENT_TYPE_RECEPTION,
   ROLE_REEL_PAR_PARAM,
   EVENT_TYPE_NOUVELLE_DEMANDE,
   OUTBOX_UID,

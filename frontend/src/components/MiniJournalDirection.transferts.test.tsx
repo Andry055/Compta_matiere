@@ -11,12 +11,15 @@ vi.mock("../lib/api", () => ({
   fetchAllSortiesOrThrow: vi.fn(async () => []),
   fetchEntreesDetail: vi.fn(async () => ({ ok: true, entrees: [] })),
   fetchTransferts: vi.fn(),
+  // Référentiel des directions : permet le rapprochement abréviation ↔ nom.
+  fetchDirections: vi.fn(async () => []),
 }));
 
 import {
   fetchAllSortiesOrThrow,
   fetchEntreesDetail,
   fetchTransferts,
+  fetchDirections,
 } from "../lib/api";
 
 afterEach(cleanup);
@@ -25,7 +28,8 @@ const direction = "Direction Financière";
 
 function transfert(
   reference: string,
-  signed: Array<"responsableTransfert" | "depositaire" | "logistique">
+  signed: Array<"responsableTransfert" | "depositaire" | "logistique">,
+  directionDestinataire: string = direction
 ): TransfertRecord {
   const validations: TransfertRecord["validations"] = {};
   signed.forEach((key) => {
@@ -41,7 +45,7 @@ function transfert(
     qrToken: reference,
     date: "2026-11-11",
     direction: "Direction des Ressources Humaines",
-    directionDestinataire: direction,
+    directionDestinataire,
     serviceSource: "Service Gestion Personnel",
     serviceDestinataire: "",
     materiel: `Matériel ${reference}`,
@@ -86,6 +90,36 @@ describe("Mini-journal de la direction destinataire", () => {
     expect(screen.getByText("TRF-2026-002")).toBeTruthy();
     expect(screen.getByText("Validée")).toBeTruthy();
     expect(screen.queryByText("TRF-2026-001")).toBeNull();
+  });
+
+  it("rapproche l'abréviation du département du nom complet de la direction du transfert", async () => {
+    vi.mocked(fetchDirections).mockResolvedValue([
+      {
+        documentId: "d_drh",
+        nom: "Direction des Ressources Humaines",
+        abbreviation: "DRH",
+      },
+    ]);
+    vi.mocked(fetchTransferts).mockResolvedValue([
+      transfert(
+        "TRF-2026-010",
+        ["responsableTransfert", "depositaire", "logistique"],
+        "Direction des Ressources Humaines"
+      ),
+    ]);
+
+    const user: User = {
+      id: "direction-user",
+      name: "Agent",
+      email: "agent@example.test",
+      role: "demandeur",
+      department: "DRH - Service Gestion Personnel",
+      permissions: [],
+    };
+    render(<MiniJournalDirection user={user} />);
+
+    // Le transfert porte « Direction des Ressources Humaines », le compte « DRH ».
+    expect(await screen.findByText("TRF-2026-010")).toBeTruthy();
   });
 
   it("affiche chaque matériel d'une entrée avec sa quantité dans la page demandeur", async () => {
@@ -238,7 +272,11 @@ describe("Mini-journal de la direction destinataire", () => {
     expect(screen.getByText("DEM-2026-002").closest("tr")?.textContent).toContain(
       "Demande validée — à réceptionner"
     );
-    expect(screen.queryByText("DEM-2026-004")).toBeNull();
+    // Règle demandée : une DEMANDE VALIDÉE fait apparaître le matériel dans
+    // les arrivées de sa direction, même si un drapeau de signature n'a pas
+    // encore été relevé sur l'ordre de sortie.
+    expect(screen.getByText("DEM-2026-004")).toBeTruthy();
+    // En revanche, aucune arrivée d'une AUTRE direction n'est affichée.
     expect(screen.queryByText("DEM-2026-003")).toBeNull();
   });
 });

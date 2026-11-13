@@ -606,7 +606,11 @@ module.exports = guardedCoreController(createCoreController, SORTIE_UID, {
     if (await isDemandeurSession(app, ctx)) {
       const documentId = ctx.params.id || ctx.params.documentId;
       const miens = await documentIdsPossedesPar(app, ctx.state.user);
-      const refus = verifierAccesSortie(ctx, documentId, miens);
+      // Mêmes règles que `find` : le demandeur accède à ses sorties ET à
+      // celles de sa direction (arrivées de matériel de la page Réceptions).
+      const directionSorties = await documentIdsDuDirection(app, ctx.state.user);
+      const accessibles = [...new Set([...miens, ...directionSorties])];
+      const refus = verifierAccesSortie(ctx, documentId, accessibles);
       if (refus) return refus;
       // Apply populate and filter security for demandeur
       const { securePopulateAndFilters } = require('../../../utils/populateSecurise');

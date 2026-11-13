@@ -140,12 +140,13 @@ test('le routeur déclare les lectures GET (liste, distributions, détail) et le
   const routes = mod.routes;
 
   assert.ok(Array.isArray(routes), 'module.exports.routes attendu');
-  assert.strictEqual(routes.length, 8, '3 lectures GET + 1 piste d\'audit + 4 POST du circuit');
+  assert.strictEqual(routes.length, 9, '4 lectures GET + 1 piste d\'audit + 4 POST du circuit');
 
   const signatures = routes.map((r) => `${r.method} ${r.path}`).sort();
   assert.deepStrictEqual(signatures, [
     'GET /sorties',
     'GET /sorties/:documentId/mouvements',
+    'GET /sorties/:documentId/remise-detenteur',
     'GET /sorties/:id',
     'GET /sorties/distributions',
     'POST /sorties/:documentId/reject',
@@ -158,6 +159,7 @@ test('le routeur déclare les lectures GET (liste, distributions, détail) et le
   assert.strictEqual(routes.find((r) => r.path === '/sorties/distributions').handler, 'sortie.findDistributions');
   assert.strictEqual(routes.find((r) => r.path === '/sorties/:id').handler, 'sortie.findOne');
   assert.strictEqual(routes.find((r) => r.path === '/sorties/:documentId/mouvements').handler, 'sortie.findMouvements');
+  assert.strictEqual(routes.find((r) => r.path === '/sorties/:documentId/remise-detenteur').handler, 'sortie.findRemiseDetenteur');
   assert.strictEqual(routes.find((r) => r.path === '/sorties/create-complete').handler, 'sortie.createComplete');
   assert.strictEqual(routes.find((r) => r.path === '/sorties/:documentId/sign').handler, 'sortie.sign');
   assert.strictEqual(routes.find((r) => r.path === '/sorties/:documentId/reject').handler, 'sortie.reject');
@@ -297,8 +299,11 @@ test('le contrôleur applique le filtre dans la requête, avant pagination', () 
     /filters:\s*\{\s*demande:\s*\{\s*demandeur:\s*\{\s*documentId:/
   );
 
-  // c) findOne contrôle l'appropriation et renvoie le refus (404).
-  assert.match(source, /verifierAccesSortie\(ctx, documentId, miens\)/);
+  // c) findOne contrôle l'appropriation et renvoie le refus (404). Le périmètre
+  //    est le MÊME que celui de la liste : sorties du demandeur ET sorties de
+  //    sa direction (arrivées de matériel de la page Réceptions).
+  assert.match(source, /documentIdsDuDirection\(app, ctx\.state\.user\)/);
+  assert.match(source, /verifierAccesSortie\(ctx, documentId, accessibles\)/);
   assert.match(source, /if \(refus\) return refus;/);
 
   // d) Seul le profil « demandeur » est filtré : les autres rôles lisent tout.

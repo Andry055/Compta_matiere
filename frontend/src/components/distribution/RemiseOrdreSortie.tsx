@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FileSpreadsheet, Printer, Send } from "lucide-react";
+import { Eye, FileDown, FileSpreadsheet, Printer, Send } from "lucide-react";
 import { toast } from "sonner";
 import {
   rechargerSortie as rechargerSortieParDefaut,
@@ -578,21 +578,54 @@ export function CarteOrdreRemise({
 function BoutonImprimerBon({ sortie }: { sortie: SortieRecord }) {
   const [erreur, setErreur] = useState<string | null>(null);
   const [exportExcel, setExportExcel] = useState(false);
+  /** Action PDF en cours : « preview » (voir) ou « download » (version). */
+  const [actionPdf, setActionPdf] = useState<"preview" | "download" | null>(
+    null
+  );
+
+  /** Génère le bon de sortie en PDF : aperçu dans un onglet ou téléchargement. */
+  const genererPdf = async (action: "preview" | "download") => {
+    setErreur(null);
+    setActionPdf(action);
+    try {
+      await genererPdfBonSortie(modeleBonSortie(sortie), action);
+    } catch {
+      setErreur("Impossible de générer le bon de sortie.");
+    } finally {
+      setActionPdf(null);
+    }
+  };
+
   return (
     <>
       <button
         type="button"
         className="rms-bouton rms-bouton--fantome"
-        onClick={async () => {
-          try {
-            await genererPdfBonSortie(modeleBonSortie(sortie), "preview");
-          } catch {
-            setErreur("Impossible de générer le bon de sortie.");
-          }
-        }}
+        onClick={() => void genererPdf("preview")}
+        disabled={actionPdf !== null}
       >
         <Printer size={16} aria-hidden="true" />
         Imprimer le bon de sortie signé
+      </button>
+      <button
+        type="button"
+        className="rms-bouton rms-bouton--fantome"
+        onClick={() => void genererPdf("preview")}
+        disabled={actionPdf !== null}
+        aria-label="Voir le bon de sortie en PDF"
+      >
+        <Eye size={16} aria-hidden="true" />
+        Voir PDF
+      </button>
+      <button
+        type="button"
+        className="rms-bouton rms-bouton--fantome"
+        onClick={() => void genererPdf("download")}
+        disabled={actionPdf !== null}
+        aria-label="Télécharger le bon de sortie en PDF"
+      >
+        <FileDown size={16} aria-hidden="true" />
+        Version PDF
       </button>
       <button
         type="button"

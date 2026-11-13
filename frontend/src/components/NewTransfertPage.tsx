@@ -13,14 +13,18 @@ import {
 } from "lucide-react";
 import { User } from "../App";
 import { Message } from "./ui/message";
-import { EntreeRecord } from "../lib/movements";
 import {
+  EntreeRecord,
+  SortieRecord,
+  entreesPerimetre,
+  sortiesPerimetre,
+} from "../lib/movements";
+import {
+  fetchAllSortiesOrThrow,
   fetchDirections,
-  fetchMaterials,
   fetchServices,
   fetchTransferts,
   creerTransfertServeur,
-  MaterialOption,
   RefOption,
 } from "../lib/api";
 import {
@@ -36,8 +40,11 @@ import {
   calculerStock,
   fusionnerTransferts,
   listerTransferts,
+  libelleDeDirection,
+  libellesDirectionUtilisateur,
   stockDuService,
 } from "../lib/transferts";
+import { arriveesParDemande } from "../lib/arriveesDirection";
 
 // ---------------------------------------------------------------------------
 // NOUVEAU TRANSFERT — assistant en 3 étapes
@@ -98,9 +105,9 @@ export function NewTransfertPage({
   const [directions, setDirections] = useState<RefOption[]>([]);
   const [services, setServices] = useState<RefOption[]>([]);
   const [transferts, setTransferts] = useState<TransfertRecord[]>([]);
-  // Fiches Équipements en base (GET /api/materials) — source de la liste
-  // déroulante « Matériel », cf. l'effet « Fiches Équipements ».
-  const [materielsBase, setMaterielsBase] = useState<MaterialOption[]>([]);
+  // Sorties de la direction : source des arrivées « demande validée » (même
+  // composition que la page Réceptions et le mini-journal).
+  const [sorties, setSorties] = useState<SortieRecord[]>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -122,34 +129,66 @@ export function NewTransfertPage({
       .catch(() => {
         /* mode hors ligne : le stock local reste affiché */
       });
+    // Arrivées issues des DEMANDES validées (sortie signée, matériel remis) :
+    // elles figurent dans Réceptions et dans le mini-journal, donc elles sont
+    // proposées au transfert comme le reste du matériel arrivé.
+    fetchAllSortiesOrThrow()
+      .then((lignes) => {
+        if (!cancelled) setSorties(lignes || []);
+      })
+      .catch(() => {
+        /* serveur injoignable : les autres sources d'arrivées suffisent */
+      });
     return () => {
       cancelled = true;
     };
   }, []);
 
-  // Fiches Équipements en base : la liste du matériel de l'étape 2 est
-  // LUE DANS LA BASE (GET /api/materials), comme sur l'écran Équipements.
-  // Échec réseau ou base vide ⇒ on garde le seul stock calculé localement.
-  useEffect(() => {
-    let annule = false;
-    fetchMaterials()
-      .then((lignes) => {
-        if (!annule) setMaterielsBase(lignes || []);
-      })
-      .catch(() => {
-        /* hors ligne : le stock calculé du service reste affiché */
-      });
-    return () => {
-      annule = true;
-    };
-  }, []);
+  const perimetre = {
+    role: user?.role,
+    name: user?.name,
+    department: user?.department,
+  };
 
   // ---------------------------------------------------------------------
-  // Stock consolidé (entrées validées + transferts validées)
+  // Arrivées de matériel de la direction
+  // ---------------------------------------------------------------------
+  // MÊMES sources que la page Réceptions et le mini-journal :
+  //   1. les entrées validées (module Arrivée Matériel) — celles qui ont déjà
+  //      été créées par un transfert sont écartées ici, sinon elles seraient
+  //      comptées deux fois (le transfert est ajouté par `calculerStock`) ;
+  //   2. les demandes validées (matériel remis / à réceptionner).
+  // Les transferts entrants et sortants sont ensuite appliqués par
+  // `calculerStock`, qui retranche ce qui est déjà parti.
+  const arriveesMateriel = useMemo(() => {
+    const libelles = libellesDirectionUtilisateur(
+      user?.department || "",
+      directions
+    );
+    const referencesTransferts = new Set(transferts.map((t) => t.reference));
+
+    const entreesDeLaDirection = entrees.filter(
+      (e) =>
+        !referencesTransferts.has(e.reference) &&
+        (entreesPerimetre([e], perimetre).length > 0 ||
+          libelleDeDirection(e.direction, libelles))
+    );
+
+    const demandesValidees = arriveesParDemande(
+      sortiesPerimetre(sorties, perimetre),
+      { department: user?.department || "", directions }
+    );
+
+    return [...entreesDeLaDirection, ...demandesValidees];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entrees, transferts, sorties, directions, user?.role, user?.name, user?.department]);
+
+  // ---------------------------------------------------------------------
+  // Stock consolidé (arrivées + transferts validés)
   // ---------------------------------------------------------------------
   const stock = useMemo(
-    () => calculerStock(entrees, transferts),
-    [entrees, transferts]
+    () => calculerStock(arriveesMateriel, transferts),
+    [arriveesMateriel, transferts]
   );
 
   const nomDirectionDeService = (s: RefOption): string =>
@@ -250,38 +289,53 @@ export function NewTransfertPage({
   }, [direction, servicesOptions, stock, user?.department]);
 
   // ---------------------------------------------------------------------
-  // Étape 2 — Matériel : base (fiches Équipements) ∪ stock calculé du service
+  // Étape 2 — Matériel : les ARRIVÉES de la direction (réceptions / entrées)
   // ---------------------------------------------------------------------
-  // Toute fiche équipement en base est PROPOSABLE (la liste vient de la
-  // base, pas du seul stock reconstitué localement). Le stock calculé du
-  // service reste prioritaire pour la QUANTITÉ disponible, car il tient
-  // compte des entrées validées et des transferts de la Direction.
+  // La liste est celle du stock réellement reçu : entrées validées de la
+  // direction (celles que le mini-journal et la page Réceptions affichent),
+  // diminuées des transferts déjà validés. Le référentiel « Équipements »
+  // n'entre plus dans cette liste : on ne transfère que du matériel arrivé.
+  //
+  // Le service du compte est prioritaire ; s'il ne détient rien, on élargit
+  // à toute la direction (même source : les arrivées), plutôt que d'afficher
+  // une liste vide.
   const materielsSource = useMemo(() => {
     const parDesignation = new Map<string, StockLigne>();
 
-    // 1) Stock calculé du service (Direction / Service réels du compte)
-    for (const ligne of stockDuService(stock, direction, serviceSource)) {
-      parDesignation.set(ligne.materiel.trim().toLowerCase(), ligne);
-    }
+    const ajouter = (lignes: StockLigne[]) => {
+      for (const ligne of lignes) {
+        const cle = ligne.materiel.trim().toLowerCase();
+        if (!cle) continue;
+        const existant = parDesignation.get(cle);
+        if (existant) {
+          existant.quantite += ligne.quantite;
+          if (!existant.reference && ligne.reference) {
+            existant.reference = ligne.reference;
+          }
+        } else {
+          parDesignation.set(cle, { ...ligne });
+        }
+      }
+    };
 
-    // 2) Fiches Équipements en base — complètent la liste
-    for (const fiche of materielsBase) {
-      const designation = (fiche.designation || "").trim();
-      const cle = designation.toLowerCase();
-      if (!cle || parDesignation.has(cle)) continue;
-      parDesignation.set(cle, {
-        direction,
-        service: serviceSource,
-        materiel: designation,
-        reference: fiche.numeroSerie || fiche.nomenclature || undefined,
-        quantite: Number(fiche.quantiteStock) || 0,
-      });
+    // 1) Arrivées du service du compte
+    ajouter(stockDuService(stock, direction, serviceSource));
+
+    // 2) Repli : toutes les arrivées de la direction
+    if (parDesignation.size === 0 && direction) {
+      ajouter(
+        stock.filter(
+          (l) =>
+            l.direction.trim().toLowerCase() === direction.trim().toLowerCase() &&
+            l.quantite > 0
+        )
+      );
     }
 
     return Array.from(parDesignation.values())
       .filter((l) => l.quantite > 0)
       .sort((a, b) => a.materiel.localeCompare(b.materiel, "fr"));
-  }, [stock, direction, serviceSource, materielsBase]);
+  }, [stock, direction, serviceSource]);
 
   const materielSelectionne = materielsSource.find(
     (l) => l.materiel === materielCle
@@ -581,6 +635,13 @@ export function NewTransfertPage({
                             </option>
                           ))}
                         </select>
+                        {materielsSource.length === 0 && (
+                          <Message variant="info" size="sm" className="mt-3">
+                            Aucun matériel reçu (arrivées / réceptions) dans
+                            votre direction : il n'y a rien à transférer pour le
+                            moment.
+                          </Message>
+                        )}
                       </div>
 
                       {materielSelectionne && (

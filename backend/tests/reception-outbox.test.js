@@ -87,11 +87,14 @@ test('creerEntrees crée une entrée avec eventType reception_partielle', async 
   const captures = [];
   const app = {
     documents: () => ({
+      // Vérification d'idempotence : aucune entrée existante.
+      findOne: async () => null,
       create: async ({ data } = {}) => {
         captures.push(data);
         return {};
       },
     }),
+    log: { warn: () => {}, debug: () => {}, info: () => {}, error: () => {} },
   };
 
   await creerEntrees(
@@ -116,11 +119,14 @@ test('creerEntrees crée une entrée avec eventType anomalie_resolue', async () 
   const captures = [];
   const app = {
     documents: () => ({
+      // Vérification d'idempotence : aucune entrée existante.
+      findOne: async () => null,
       create: async ({ data } = {}) => {
         captures.push(data);
         return {};
       },
     }),
+    log: { warn: () => {}, debug: () => {}, info: () => {}, error: () => {} },
   };
 
   await creerEntrees(
@@ -142,10 +148,12 @@ test("creerEntrees rejette un rôle vraiment inconnu", async () => {
 
   const app = {
     documents: () => ({
+      findOne: async () => null,
       create: async () => {
         throw new Error('ne devrait pas être appelé');
       },
     }),
+    log: { warn: () => {}, debug: () => {}, info: () => {}, error: () => {} },
   };
 
   await assert.rejects(

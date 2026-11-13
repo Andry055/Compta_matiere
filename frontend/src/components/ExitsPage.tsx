@@ -22,14 +22,16 @@ import {
   SortieRecord,
   STATUTS_SORTIE,
   getStatistiquesSorties,
-  sortiesPerimetre,
 } from "../lib/movements";
-import { fetchSorties } from "../lib/api";
+import { fetchDirections, fetchSorties, fetchTransferts } from "../lib/api";
 import { getAllDemandes } from "../lib/demandes";
+import { TransfertRecord } from "../lib/transferts";
+import { LigneSortie, sortiesDeDirection } from "../lib/sortiesDirection";
 import {
   MovementDetailModal,
   MouvementDetailTab,
 } from "./MovementDetailModal";
+import { TransfertDetailModal } from "./TransfertDetailModal";
 import { Message } from "./ui/message";
 
 const PAGE_SIZE = 6;
@@ -69,6 +71,14 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
   const [selected, setSelected] = useState<SortieRecord | null>(null);
   const [detailTab, setDetailTab] = useState<MouvementDetailTab>("details");
   const [modalOpen, setModalOpen] = useState(false);
+  // Transferts de la direction, présentés dans le tableau des sorties.
+  const [transferts, setTransferts] = useState<TransfertRecord[]>([]);
+  const [directionsRef, setDirectionsRef] = useState<
+    { nom?: string; abbreviation?: string }[]
+  >([]);
+  const [selectedTransfert, setSelectedTransfert] =
+    useState<TransfertRecord | null>(null);
+  const [transfertOpen, setTransfertOpen] = useState(false);
 
   // Données : API Strapi si elle répond, sinon repli sur les données locales
   const [records, setRecords] = useState<SortieRecord[]>(sortieRecords);
@@ -84,8 +94,8 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
         setRecords(data);
         setDataOrigin("api");
       } else if (user?.role === "demandeur") {
-        // Demandeur : donn�es r�elles du backend uniquement (pas de repli
-        // sur les donn�es de d�monstration), pour rester coh�rent avec sa
+        // Demandeur : donn�es r�elles du backend uniquement (pas de repli
+        // sur les donn�es de d�monstration), pour rester coh�rent avec sa
         // direction.
         setRecords([]);
         setDataOrigin("api");
@@ -99,13 +109,32 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
     };
   }, []);
 
+  // Transferts de la direction : lus uniquement pour le Demandeur, qui doit
+  // retrouver dans ses sorties les transferts partis de sa direction.
+  useEffect(() => {
+    if (user?.role !== "demandeur") return;
+    let cancelled = false;
+    void Promise.all([
+      fetchTransferts().catch(() => [] as TransfertRecord[]),
+      fetchDirections().catch(() => []),
+    ]).then(([liste, directions]) => {
+      if (cancelled) return;
+      setTransferts(liste || []);
+      setDirectionsRef(directions || []);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.role]);
+
   const isDemandeur = user?.role === "demandeur";
   const canExport = !!user && (user.permissions?.includes("all") || user.role !== "demandeur");
 
-  // Périmètre : le Demandeur ne voit que les sorties de son service / direction
+  // Périmètre : le Demandeur ne voit que les sorties de son service / direction,
+  // PLUS les transferts partant de sa direction (jamais ceux des autres).
   const scopedRecords = useMemo(
-    () => sortiesPerimetre(records, user),
-    [records, user]
+    () => sortiesDeDirection(records, transferts, user, directionsRef),
+    [records, transferts, user, directionsRef]
   );
 
   // Libellé de la demande associée : référence lue dans la base via l'API,
@@ -185,8 +214,15 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
     setPage(1);
   };
 
-  const openDetail = (sortie: SortieRecord, tab: MouvementDetailTab) => {
-    setSelected(sortie);
+  const openDetail = (ligne: LigneSortie, tab: MouvementDetailTab) => {
+    // Ligne issue d'un transfert : son d�tail (signatures, PDF) est propre au
+    // transfert, pas � un ordre de sortie.
+    if (ligne.transfert) {
+      setSelectedTransfert(ligne.transfert);
+      setTransfertOpen(true);
+      return;
+    }
+    setSelected(ligne);
     setDetailTab(tab);
     setModalOpen(true);
   };
@@ -273,7 +309,7 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
           </h1>
           <p className="text-muted-foreground text-sm sm:text-base">
             {isDemandeur
-              ? "Suivi des sorties de matériels liées à vos demandes"
+              ? "Sorties et transferts de matériels de votre direction"
               : "Suivi des sorties de matériels"}
           </p>
           <div className="mt-1 text-xs text-muted-foreground">
@@ -316,8 +352,10 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
 
       {isDemandeur && (
         <Message variant="info" size="sm" icon={BadgeCheck}>
-          Périmètre : sorties concernant {user?.department || "votre service"} —
-          la validation et la préparation relèvent du responsable habilité.
+          Périmètre : sorties concernant {user?.department || "votre service"},
+          ainsi que les transferts partis de votre direction (jamais ceux des
+          autres directions). La validation et la préparation relèvent du
+          responsable habilité.
         </Message>
       )}
 
@@ -598,7 +636,7 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
                           >
                             <Eye className="h-4 w-4" />
                           </button>
-                          {sortie.demandeId && onViewRequest && (
+                          {!sortie.transfert && sortie.demandeId && onViewRequest && (
                             <button
                               title="Voir la demande associée"
                               onClick={() => onViewRequest(sortie.demandeId!)}
@@ -607,20 +645,24 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
                               <ClipboardList className="h-4 w-4" />
                             </button>
                           )}
-                          <button
-                            title="Voir historique"
-                            onClick={() => openDetail(sortie, "historique")}
-                            className="p-1.5 rounded text-primary hover:bg-primary/10 transition-colors"
-                          >
-                            <History className="h-4 w-4" />
-                          </button>
-                          <button
-                            title="Consulter le justificatif"
-                            onClick={() => openDetail(sortie, "documents")}
-                            className="p-1.5 rounded text-primary hover:bg-primary/10 transition-colors"
-                          >
-                            <FileText className="h-4 w-4" />
-                          </button>
+                          {!sortie.transfert && (
+                            <>
+                              <button
+                                title="Voir historique"
+                                onClick={() => openDetail(sortie, "historique")}
+                                className="p-1.5 rounded text-primary hover:bg-primary/10 transition-colors"
+                              >
+                                <History className="h-4 w-4" />
+                              </button>
+                              <button
+                                title="Consulter le justificatif"
+                                onClick={() => openDetail(sortie, "documents")}
+                                className="p-1.5 rounded text-primary hover:bg-primary/10 transition-colors"
+                              >
+                                <FileText className="h-4 w-4" />
+                              </button>
+                            </>
+                          )}
                           {canExport && (
                             <button
                               title="Exporter"
@@ -677,6 +719,17 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
           </div>
         </div>
       </div>
+
+      {/* Modal détail d'un transfert de la direction */}
+      <TransfertDetailModal
+        open={transfertOpen}
+        transfert={selectedTransfert}
+        user={user}
+        onChanged={() => {
+          void fetchTransferts().then((liste) => setTransferts(liste || []));
+        }}
+        onClose={() => setTransfertOpen(false)}
+      />
 
       {/* Modal détail */}
       <MovementDetailModal

@@ -586,6 +586,15 @@ function mapSortie(row: StrapiEntity): SortieRecord {
               ligne.materiel?.designation ||
               `Ligne ${ligne.numero_ordre ?? ligne.id}`,
             quantite: Number(ligne.quantite) || 0,
+            // Détenteur déclaré sur la demande d'origine : sert de
+            // « Responsable » dans le détail des réceptions.
+            detenteur: detenteurParMateriel.get(
+              (
+                ligne.designation ||
+                ligne.materiel?.designation ||
+                ""
+              ).toLowerCase()
+            ),
             // Relevés de la signature 1 et valorisation (lecture seule).
             etat: ligne.etat ?? null,
             observations: ligne.observations ?? null,
@@ -1664,6 +1673,45 @@ export async function fetchSorties(): Promise<SortieRecord[] | null> {
     return null;
   }
 }
+/**
+ * Relit UNE sortie par son documentId, avec les relations complètes (lignes,
+ * matériel, demande et demandeur). Sert aux arrivées reconstituées de la page
+ * Réceptions : le PDF « Ordre d'entrée » et les signatures sont alors bâtis sur
+ * les données du serveur, jamais sur l'état local.
+ */
+export async function fetchSortieParDocumentId(
+  documentId: string
+): Promise<SortieRecord | null> {
+  if (!documentId) return null;
+  try {
+    const { data } = await api.get("/api/sorties", {
+      timeout: 5000,
+      params: {
+        "filters[documentId][$eq]": documentId,
+        "pagination[pageSize]": 1,
+        populate: {
+          direction: true,
+          service: true,
+          demande: {
+            populate: {
+              demandeur: true,
+              lignes: true,
+            },
+          },
+          lignes: {
+            populate: { materiel: { populate: ["categorie"] } },
+          },
+        },
+      },
+    });
+
+    const row = (data?.data ?? [])[0];
+    return row ? mapSortie(row) : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchSortiesAvecOptions(options: {
   pageSize?: number;
   sort?: string;
@@ -2053,7 +2101,10 @@ export type StatutReceptionPhysique = "conforme" | "anomalie";
 export type TypeAnomalieReception = "manquant" | "endommage" | "incorrect";
 
 export interface ReceptionPhysiqueCreatePayload {
-  sortieId: string;
+  /** Réception d'un ordre de sortie (exclusif avec `transfertId`). */
+  sortieId?: string;
+  /** Réception d'un transfert inter-directions entrant (exclusif avec `sortieId`). */
+  transfertId?: string;
   date_reception?: string;
   statut?: StatutReceptionPhysique;
   type_anomalie?: TypeAnomalieReception;
@@ -2067,6 +2118,8 @@ export interface ReceptionPhysiqueRecord {
   id: string;
   documentId?: string;
   sortieId?: string;
+  /** Transfert entrant réceptionné (aucune sortie associée). */
+  transfertId?: string;
   date_reception: string;
   statut: StatutReceptionPhysique;
   type_anomalie?: TypeAnomalieReception;
@@ -2122,6 +2175,7 @@ export async function listerReceptionsPhysiques(): Promise<
           sortie: {
             populate: { direction: true },
           },
+          transfert: true,
         },
       },
     });
@@ -2140,6 +2194,7 @@ export async function listerReceptionsPhysiques(): Promise<
       // (getQuantiteDejaRecue / getReliquat / sortiesRéceptionnables) puisse
       // faire correspondre chaque réception à sa sortie.
       sortieId: row.sortie?.documentId || row.sortieId || undefined,
+      transfertId: row.transfert?.documentId || row.transfertId || undefined,
     }));
     return rows;
   } catch {

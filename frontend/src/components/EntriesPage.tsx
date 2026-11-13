@@ -28,8 +28,14 @@ import {
   formatMontant,
   splitDepartement,
 } from "../lib/movements";
-import { fetchEntreesDetail } from "../lib/api";
+import {
+  fetchAllSortiesOrThrow,
+  fetchDirections,
+  fetchEntreesDetail,
+  fetchTransferts,
+} from "../lib/api";
 import { getEntreesTransfert } from "../lib/transfers";
+import { arriveesDirection } from "../lib/arriveesDirection";
 import {
   MovementDetailModal,
   MouvementDetailTab,
@@ -118,7 +124,17 @@ export function EntriesPage({ user }: EntriesPageProps) {
   const charger = useCallback(async (isCurrent: () => boolean = () => true) => {
     setDataOrigin("chargement");
     setApiError(null);
-    const resultat = await fetchEntreesDetail();
+
+    // Pour le Demandeur, la page « Réceptions » doit montrer EXACTEMENT les
+    // arrivées du mini-journal de sa direction : entrées de la base, transferts
+    // validés entrants et demandes validées (matériel remis). Les deux
+    // dernières sources sont chargées en parallèle.
+    const [resultat, transferts, sorties, directions] = await Promise.all([
+      fetchEntreesDetail(),
+      isDemandeur ? fetchTransferts() : Promise.resolve([]),
+      isDemandeur ? fetchAllSortiesOrThrow().catch(() => []) : Promise.resolve([]),
+      isDemandeur ? fetchDirections() : Promise.resolve([]),
+    ]);
     if (!isCurrent()) return;
 
     if (resultat.ok) {
@@ -126,7 +142,10 @@ export function EntriesPage({ user }: EntriesPageProps) {
       // réafficher les données de démonstration.
       setRecords(
         isDemandeur
-          ? resultat.entrees
+          ? arriveesDirection(resultat.entrees, transferts, sorties, {
+              department: user?.department || "",
+              directions,
+            })
           : [...getEntreesTransfert(), ...resultat.entrees]
       );
       setDataOrigin("api");
@@ -148,7 +167,7 @@ export function EntriesPage({ user }: EntriesPageProps) {
       setRecords([...getEntreesTransfert(), ...entreeRecords]);
     }
     setDataOrigin("local");
-  }, [isDemandeur]);
+  }, [isDemandeur, user?.department]);
 
   useEffect(() => {
     let active = true;
@@ -446,12 +465,14 @@ export function EntriesPage({ user }: EntriesPageProps) {
 
       {isDemandeur && (
         <Message variant="info" size="sm" icon={BadgeCheck}>
-          Consultez en lecture seule les entrées de votre direction
-          ({directionUtilisateur}). Vous pouvez imprimer le bon de sortie de
-          chaque entrée. Aucune création ni exportation n’est autorisée.
+          Consultez en lecture seule les arrivées de matériel de votre direction
+          ({directionUtilisateur}) : entrées enregistrées, <b>transferts validés
+          entrants</b> et <b>demandes validées</b>. Vous pouvez imprimer le bon
+          de sortie de chaque entrée. Aucune création ni exportation n’est
+          autorisée.
           <br />
-          Consultez également le <b>Mini-journal Direction</b> pour suivre les
-          sorties remises de votre direction.
+          Ce sont exactement les arrivées du <b>Mini-journal Direction</b>, qui
+          présente aussi les sorties remises de votre direction.
         </Message>
       )}
 
@@ -628,8 +649,9 @@ export function EntriesPage({ user }: EntriesPageProps) {
             Tableau des entrées ({filtered.length})
           </h3>
           <p className="text-sm text-muted-foreground mt-1">
-            Fournisseur → Facture → Réception → Vérification → Enregistrement →
-            Stock
+            {isDemandeur
+              ? "Entrées, transferts validés entrants et demandes validées de votre direction"
+              : "Fournisseur → Facture → Réception → Vérification → Enregistrement → Stock"}
           </p>
         </div>
         <div className="p-4 sm:p-6">

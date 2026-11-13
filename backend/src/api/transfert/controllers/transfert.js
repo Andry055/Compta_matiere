@@ -4,8 +4,9 @@
  * transfert controller
  *
  * Endpoints (routes/transfert.js) :
- *   GET  /api/transferts                  lecture publique (find)
- *   GET  /api/transferts/:documentId      lecture publique (findOne)
+ *   GET  /api/transferts                  lecture authentifiée (find) —
+ *                                         périmètre direction pour un demandeur
+ *   GET  /api/transferts/:id              lecture authentifiée (findOne)
  *   POST /api/transferts/create-complete  création complète (auth)
  *   POST /api/transferts/:documentId/sign signature contrôlée par rôle (auth)
  *
@@ -38,6 +39,7 @@ const { circuitTransfert } = require('../utils/signatureRule');
 
 const TRANSFERT_UID = 'api::transfert.transfert';
 const MOUVEMENT_UID = 'api::mouvement.mouvement';
+const DIRECTION_UID = 'api::direction.direction';
 
 
 const SIGNATURE_ROLES = {
@@ -142,12 +144,22 @@ async function peutSignerResponsableTransfert(strapi, ctx, transfert) {
 }
 
 /** Trace l'action dans la table `mouvements` (historique non modifiable). */
-async function tracerMouvement(strapi, transfert, action, statut, observations, utilisateur = '') {
+async function tracerMouvement(
+  strapi,
+  transfert,
+  action,
+  statut,
+  observations,
+  utilisateur = '',
+  type = 'sortie'
+) {
   try {
     await strapi.documents(MOUVEMENT_UID).create({
       data: {
         reference: transfert.reference,
-        type: 'sortie', // le mouvement n'a pas de type « transfert » : tracé comme sortie interne
+        // « sortie » côté direction d'origine, « entrée » côté direction
+        // destinataire : le mouvement n'a pas de type « transfert ».
+        type,
         date_mouvement: new Date().toISOString().slice(0, 10),
         utilisateur,
         action,
@@ -166,9 +178,127 @@ async function tracerMouvement(strapi, transfert, action, statut, observations, 
   }
 }
 
-// `find` / `findOne` sont hérités du contrôleur core (routes en `auth: false`,
-// comme direction / service) : seuls les endpoints custom sont définis ici.
+function baseHandler(ctrl, nom, ctx) {
+  const base = Object.getPrototypeOf(ctrl);
+  const handler = base && base[nom];
+  if (typeof handler !== 'function') {
+    throw new Error(`Handler core « ${nom} » introuvable sur ${TRANSFERT_UID}.`);
+  }
+  return handler.call(ctrl, ctx);
+}
+
+async function isDemandeurSession(strapi, ctx) {
+  const user = ctx.state && ctx.state.user;
+  if (!user || !user.id) return false;
+  const code = await getRoleCode(strapi, user.id);
+  return String(code || '').toLowerCase() === DEMANDEUR_ROLE;
+}
+
+/** Normalise un libellé de direction (minuscules, sans accents, espaces uniques). */
+function normaliserLibelle(valeur) {
+  return String(valeur || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Libellés qui désignent la direction du compte : la composante Direction du
+ * département (« DRH ») et, quand le référentiel la connaît, son nom complet
+ * et son abréviation. Les transferts enregistrent le NOM complet : le
+ * rapprochement ne peut pas se faire sur le seul département.
+ */
+async function libellesDirectionUtilisateur(strapi, user) {
+  const departement = String((user && user.department) || '');
+  const composante = departement.split(' - ')[0].trim();
+  if (!composante) return [];
+
+  let references = [];
+  try {
+    references = await strapi.documents(DIRECTION_UID).findMany({
+      filters: {
+        $or: [
+          { nom_direction: { $eqi: composante } },
+          { abreviation: { $eqi: composante } },
+        ],
+      },
+      fields: ['nom_direction', 'abreviation'],
+      limit: -1,
+    });
+  } catch (e) {
+    strapi.log.warn(`[transfert] Référentiel des directions indisponible : ${e.message}`);
+  }
+
+  const libelles = new Set([composante]);
+  for (const reference of references || []) {
+    if (reference.nom_direction) libelles.add(reference.nom_direction);
+    if (reference.abreviation) libelles.add(reference.abreviation);
+  }
+  return [...libelles];
+}
+
+/**
+ * Filtre « transfert de la direction » : transferts partant de (ou arrivant
+ * dans) l'une des directions de l'utilisateur.
+ */
+function filtreDirection(libelles) {
+  if (!libelles.length) return { documentId: { $in: [] } };
+  return {
+    $or: libelles.flatMap((libelle) => [
+      { direction: { $eqi: libelle } },
+      { direction_destinataire: { $eqi: libelle } },
+    ]),
+  };
+}
+
 module.exports = guardedCoreController(createCoreController, TRANSFERT_UID, {
+  /**
+   * GET /api/transferts
+   * Le Demandeur ne reçoit QUE les transferts de sa direction (origine ou
+   * destination) — jamais la liste complète, et jamais ceux d'une autre
+   * direction. Les autres rôles lisent tout.
+   */
+  async find(ctx) {
+    const app = strapi;
+    if (await isDemandeurSession(app, ctx)) {
+      const filtres = filtreDirection(
+        await libellesDirectionUtilisateur(app, ctx.state.user)
+      );
+      ctx.query.filters = ctx.query.filters
+        ? { $and: [ctx.query.filters, filtres] }
+        : filtres;
+    }
+    return baseHandler(this, 'find', ctx);
+  },
+
+  /**
+   * GET /api/transferts/:documentId
+   * Même périmètre, appliqué au transfert visé (404, jamais 403).
+   */
+  async findOne(ctx) {
+    const app = strapi;
+    if (await isDemandeurSession(app, ctx)) {
+      const documentId = ctx.params.id || ctx.params.documentId;
+      // Transfert hors direction : 404 (jamais 403, même règle que les sorties).
+      const transfert = await app.documents(TRANSFERT_UID).findOne({
+        documentId,
+        fields: ['documentId', 'direction', 'direction_destinataire'],
+      });
+      if (!transfert) return forbid(ctx, 'Transfert introuvable.', 404);
+      const libelles = (
+        await libellesDirectionUtilisateur(app, ctx.state.user)
+      ).map(normaliserLibelle);
+      const accessible = [
+        normaliserLibelle(transfert.direction),
+        normaliserLibelle(transfert.direction_destinataire),
+      ].some((valeur) => valeur && libelles.includes(valeur));
+      if (!accessible) return forbid(ctx, 'Transfert introuvable.', 404);
+    }
+    return baseHandler(this, 'findOne', ctx);
+  },
+
   /**
    * POST /api/transferts/create-complete
    * Création d'un transfert : un matériel déjà enregistré rejoint une autre
@@ -423,14 +553,38 @@ module.exports = guardedCoreController(createCoreController, TRANSFERT_UID, {
     const apres = await loadTransfert(app, documentId);
     const nbSignatures = signaturesPosees(apres, circuit);
 
+    const destination = apres.direction_destinataire || apres.service_destinataire || '—';
+    const origine = apres.direction || '—';
+
     let statutFinal = 'en_attente'; // partiellement signée (1/3…2/3, ou 1/4…3/4)
     if (nbSignatures === attendues) {
-      // Validation finale UNIQUEMENT ici (n/n) — stock recalculé côté client.
+      // Validation finale UNIQUEMENT ici (n/n).
       await app.documents(TRANSFERT_UID).update({ documentId, data: { statut: 'validee' } });
       statutFinal = 'validee';
+
+      // À la validation, le matériel SORT de la direction d'origine et
+      // ARRIVE dans la direction destinataire : deux mouvements distincts
+      // sont tracés pour que chaque registre de direction le retrouve.
+      await tracerMouvement(
+        app,
+        apres,
+        "Sortie — transfert vers une autre direction",
+        'validee',
+        `Transfert validé : le matériel quitte ${origine} (${apres.service_source || '—'}) vers ${destination}. Quantité : −${apres.quantite}.`,
+        signataire,
+        'sortie'
+      );
+      await tracerMouvement(
+        app,
+        apres,
+        "Entrée — transfert depuis une autre direction",
+        'validee',
+        `Transfert validé : le matériel arrive dans ${destination} depuis ${origine}. Quantité : +${apres.quantite}.`,
+        signataire,
+        'entree'
+      );
     }
 
-    const destination = apres.direction_destinataire || apres.service_destinataire || '—';
     await tracerMouvement(
       app,
       apres,

@@ -5,9 +5,11 @@ import { MaterialExit } from "./MaterialExit"
 import { MyMovements } from "./MyMovements"
 import { PendingRequests } from "./PendingRequests"
 import { StaffProfile } from "./StaffProfile"
+import { Journal } from "./Journal"
+import { NotificationBell } from "./NotificationBell"
 import { ThemeToggle } from "./ThemeToggle"
 import { BoutonDeconnexion } from "./BoutonDeconnexion"
-import { Menu, Package, Bell, X } from "lucide-react"
+import { Menu, Package, X } from "lucide-react"
 import { useState, useEffect } from "react"
 import { User } from "../App"
 
@@ -41,7 +43,14 @@ export function StaffDashboardLayout({ user, onLogout }: StaffDashboardLayoutPro
   const renderContent = () => {
     switch (activeSection) {
       case "dashboard":
-        return <StaffDashboard user={user} />
+        return (
+          <StaffDashboard
+            user={user}
+            onOuvrirJournal={() => handleSectionChange("journal")}
+          />
+        )
+      case "journal":
+        return <Journal />
       case "entry":
         return <MaterialEntry user={user} />
       case "exit":
@@ -138,14 +147,9 @@ export function StaffDashboardLayout({ user, onLogout }: StaffDashboardLayoutPro
               </span>
             </div>
 
-            {/* Notifications */}
-            <button className="cm-btn-ghost relative inline-flex items-center justify-center h-9 w-9 rounded-lg transition-colors">
-              <Bell className="h-4 w-4" />
-              <span className="absolute -top-1 -right-1 h-3 w-3 bg-orange-500 rounded-full text-xs flex items-center justify-center">
-                <span className="text-white text-[10px]">2</span>
-              </span>
-              <span className="sr-only">Notifications</span>
-            </button>
+            {/* Notifications : cloche réelle, alimentée par les actions en
+                attente et les notifications du rôle connecté. */}
+            <NotificationBell user={user} />
 
             {/* Theme Toggle */}
             <ThemeToggle />

@@ -306,6 +306,14 @@ const TRANSFERT_ACTIONS = [
   'api::transfert.transfert.sign',
 ];
 
+// Lecture des transferts : routes AUTHENTIFIÉES (le contrôleur applique le
+// périmètre « transfert de direction » pour un Demandeur) → la permission de
+// lecture doit être accordée explicitement à chaque profil.
+const TRANSFERT_LECTURE_ACTIONS = [
+  'api::transfert.transfert.find',
+  'api::transfert.transfert.findOne',
+];
+
 // Rôles habilités à créer / signer / rejeter une entrée (jamais le Demandeur).
 const ROLES_SIGNATAIRES = ['depositaire', 'magasinier', 'logistique', 'comptable'];
 
@@ -835,6 +843,16 @@ async function ensureAuthSetup(strapi) {
     'api::transfert.transfert.createComplete',
     'api::transfert.transfert.sign',
   ];
+  // Lecture : tous les profils connus (les transferts sont visibles dans les
+  // pages Sorties / Transferts / Mini-journal).
+  for (const role of [...Object.values(roles), authenticated].filter(Boolean)) {
+    for (const action of TRANSFERT_LECTURE_ACTIONS) {
+      const cle = `${role.type}:${action}`;
+      if (accordees.has(cle)) continue;
+      await permQuery.create({ data: { action, role: role.id } });
+      accordees.add(cle);
+    }
+  }
   for (const type of ROLES_SIGNATAIRES) {
     const role = roles[type];
     if (!role) continue;

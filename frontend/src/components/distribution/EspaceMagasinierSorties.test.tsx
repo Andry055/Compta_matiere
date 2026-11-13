@@ -152,6 +152,21 @@ describe("Espace magasinier — en-tête, compteurs, onglets", () => {
       screen.getByText(/Magasinier : ✓ · Dépositaire : ○ · Logistique : ○/)
     ).toBeTruthy();
   });
+
+  it("E7 : « Déjà traités » résume le matériel traité", async () => {
+    await monter();
+
+    // Le résumé n'apparaît que dans l'onglet des ordres déjà signés.
+    expect(screen.queryByRole("region", { name: "Matériel traité" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: /Déjà traités/ }));
+
+    const resume = await screen.findByRole("region", { name: "Matériel traité" });
+    const texte = resume.textContent ?? "";
+    expect(texte).toContain("1 ordre · 3 articles · 2 matériels");
+    expect(texte).toContain("Tapis rouge");
+    expect(texte).toContain("Chaise");
+  });
 });
 
 describe("Espace magasinier — panneau de vérification et signature 1", () => {

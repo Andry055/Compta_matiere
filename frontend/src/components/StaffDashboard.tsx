@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   TrendingUp,
   TrendingDown,
@@ -21,13 +21,19 @@ import { User } from "../App";
 import { MaterialEntryModal } from "./MaterialEntryModal";
 import { MaterialExitModal } from "./MaterialExitModal";
 import { QuickActionCard } from "./QuickActionCard";
+import { useDashboardLive } from "../lib/useDashboardLive";
+import { creerRegistreComptable, type JournalLigne } from "../lib/journal-registre";
+import type { EntreeRecord, SortieRecord } from "../lib/movements";
 
 interface StaffDashboardProps {
   user: User;
+  /** Ouvre l'onglet « Journal Comptable » de l'espace Personnel. */
+  onOuvrirJournal?: () => void;
 }
 
 interface JournalMovement {
-  id: number;
+  /** Identifiant de l'écriture source (entrée ou sortie) en base. */
+  id: string;
   type: "entry" | "exit";
   numeroOrdre: string;
   pieceJustificative: string;
@@ -36,114 +42,152 @@ interface JournalMovement {
   quantity: number;
   valeurUnitaire: number;
   valeurTotale: number;
-  timestamp: string;
+  /** Date de validation de l'écriture (AAAA-MM-JJ). */
+  date: string;
   status: "completed" | "pending" | "approved";
   batchReference: string;
   origine?: string;
   destination?: string;
 }
 
-const mockJournalMovements: JournalMovement[] = [
-  {
-    id: 1,
-    type: "entry",
-    numeroOrdre: "2025-001234",
-    pieceJustificative: "BC-2025-015",
-    designation: "Ordinateurs portables HP EliteBook",
-    espece: "Informatique",
-    quantity: 15,
-    valeurUnitaire: 1200,
-    valeurTotale: 18000,
-    timestamp: "2025-01-08 14:30",
-    status: "completed",
-    batchReference: "ENT-2025-001",
-    origine: "TechnoFournisseur SARL",
-  },
-  {
-    id: 2,
-    type: "exit",
-    numeroOrdre: "2025-S001235",
-    pieceJustificative: "BS-2025-008",
-    designation: "Claviers mécaniques Logitech",
-    espece: "Périphériques",
-    quantity: 8,
-    valeurUnitaire: 120,
-    valeurTotale: 960,
-    timestamp: "2025-01-08 11:15",
-    status: "completed",
-    batchReference: "EXT-2025-003",
-    destination: "IT - Développement",
-  },
-  {
-    id: 3,
-    type: "entry",
-    numeroOrdre: "2025-001236",
-    pieceJustificative: "BC-2025-016",
-    designation: 'Écrans Dell UltraSharp 24"',
-    espece: "Affichage",
-    quantity: 5,
-    valeurUnitaire: 320,
-    valeurTotale: 1600,
-    timestamp: "2025-01-08 09:45",
-    status: "pending",
-    batchReference: "ENT-2025-002",
-    origine: "Digital Store",
-  },
-  {
-    id: 4,
-    type: "exit",
-    numeroOrdre: "2025-S001237",
-    pieceJustificative: "BS-2025-007",
-    designation: "Souris sans fil",
-    espece: "Périphériques",
-    quantity: 12,
-    valeurUnitaire: 45,
-    valeurTotale: 540,
-    timestamp: "2025-01-07 16:20",
-    status: "completed",
-    batchReference: "EXT-2025-002",
-    destination: "Finance - Comptabilité",
-  },
-  {
-    id: 5,
-    type: "entry",
-    numeroOrdre: "2025-001238",
-    pieceJustificative: "BC-2025-017",
-    designation: "Imprimantes Canon laser couleur",
-    espece: "Impression",
-    quantity: 3,
-    valeurUnitaire: 450,
-    valeurTotale: 1350,
-    timestamp: "2025-01-07 13:10",
-    status: "approved",
-    batchReference: "ENT-2025-003",
-    origine: "Office Equipment Co.",
-  },
-];
+// ---------------------------------------------------------------------------
+// Journal de comptabilité matière — DONNÉES RÉELLES
+//
+// Chaque ligne provient d'une écriture lue en base (GET /api/entrees et
+// /api/sorties) puis projetée par `creerRegistreComptable`, exactement comme
+// l'écran « Journal Comptable ». Aucune donnée de démonstration.
+// ---------------------------------------------------------------------------
 
-export function StaffDashboard({ user }: StaffDashboardProps) {
+/** Date lisible d'une écriture (AAAA-MM-JJ en base). */
+function dateCourte(dateIso: string): string {
+  const date = new Date(dateIso);
+  if (Number.isNaN(date.getTime())) return dateIso || "—";
+  return date.toLocaleDateString("fr-FR");
+}
+
+/** Vrai si la date ISO tombe dans la période choisie (jour / semaine / mois). */
+function dansPeriode(dateIso: string, periode: string): boolean {
+  const date = new Date(dateIso);
+  if (Number.isNaN(date.getTime())) return false;
+  const maintenant = new Date();
+  if (periode === "week") {
+    const limite = new Date(maintenant);
+    limite.setDate(limite.getDate() - 7);
+    return date >= limite;
+  }
+  if (periode === "month") {
+    return (
+      date.getMonth() === maintenant.getMonth() &&
+      date.getFullYear() === maintenant.getFullYear()
+    );
+  }
+  return date.toDateString() === maintenant.toDateString();
+}
+
+/** Projette une écriture du registre sur la ligne du tableau de bord. */
+function versMouvement(ligne: JournalLigne): JournalMovement {
+  return {
+    id: ligne.id,
+    type: ligne.sens === "Entrée" ? "entry" : "exit",
+    numeroOrdre: ligne.numeroOrdre,
+    pieceJustificative: ligne.pieceJustificative ?? "—",
+    designation: ligne.designation,
+    espece: ligne.espece,
+    quantity: ligne.quantite,
+    valeurUnitaire: ligne.prixUnitaire,
+    valeurTotale: ligne.montant,
+    date: ligne.dateValidation,
+    status: "completed",
+    batchReference: ligne.reference,
+  };
+}
+
+/** Une entrée non encore comptabilisée, telle qu'elle apparaît au journal. */
+function versMouvementEnCours(entree: EntreeRecord): JournalMovement {
+  const premiereLigne = entree.lignes?.[0];
+  const piece =
+    entree.documents?.find((d) => d.nom && d.nom !== "—")?.nom ??
+    premiereLigne?.pieceJustificative ??
+    "—";
+  return {
+    id: `en-cours-${entree.id}`,
+    type: "entry",
+    numeroOrdre: entree.reference,
+    pieceJustificative: piece || "—",
+    designation:
+      premiereLigne?.designation || entree.materiel || "—",
+    espece: premiereLigne?.espece || entree.categorie || "—",
+    quantity: entree.quantite,
+    valeurUnitaire: premiereLigne?.prixUnitaire ?? 0,
+    valeurTotale: entree.total ?? 0,
+    date: entree.dateEntree,
+    status: "pending",
+    batchReference: entree.reference,
+  };
+}
+
+/** Écritures réelles (comptabilisées) + entrées encore en validation,
+ *  de la plus récente à la plus ancienne. */
+export function ecrituresJournal(
+  entrees: EntreeRecord[],
+  sorties: SortieRecord[]
+): JournalMovement[] {
+  const comptabilisees = creerRegistreComptable(entrees, sorties).map(
+    versMouvement
+  );
+  const enValidation = entrees.filter(entreeEnValidation).map(versMouvementEnCours);
+  return [...comptabilisees, ...enValidation].sort((a, b) =>
+    a.date < b.date ? 1 : a.date > b.date ? -1 : 0
+  );
+}
+
+/** Une entrée reste à valider tant que les 3 signatures ne sont pas posées
+ *  (même règle que le registre : elle n'est pas encore comptabilisée). */
+function entreeEnValidation(entree: EntreeRecord): boolean {
+  if (entree.statut === "Rejetée") return false;
+  return !(
+    entree.signatures?.depositaire &&
+    entree.signatures?.chefService1 &&
+    entree.signatures?.chefService2
+  );
+}
+
+export function StaffDashboard({ user, onOuvrirJournal }: StaffDashboardProps) {
   const [selectedPeriod, setSelectedPeriod] = useState("today");
   const [entryModalOpen, setEntryModalOpen] = useState(false);
   const [exitModalOpen, setExitModalOpen] = useState(false);
 
-  const todayMovements = mockJournalMovements.filter((m) =>
-    m.timestamp.startsWith("2025-01-08")
+  // Journal RÉEL : entrées et sorties lues sur le backend (même source que
+  // l'écran « Journal Comptable »). Aucune donnée de démonstration.
+  const dash = useDashboardLive(true);
+  const { entrees, sorties, isLoading: chargementJournal, messageErreur } = dash;
+
+  const mouvements = useMemo(
+    () => ecrituresJournal(entrees, sorties),
+    [entrees, sorties]
   );
-  const pendingCount = mockJournalMovements.filter(
+
+  // Lignes de la période choisie (aujourd'hui / 7 derniers jours / mois courant)
+  const mouvementsPeriode = mouvements.filter((m) =>
+    dansPeriode(m.date, selectedPeriod)
+  );
+
+  // Écritures de la période encore dépourvues d'une des 3 signatures
+  const pendingCount = mouvementsPeriode.filter(
     (m) => m.status === "pending"
   ).length;
-  const completedToday = todayMovements.filter(
-    (m) => m.status === "completed"
-  ).length;
-  const entriesCount = todayMovements.filter((m) => m.type === "entry").length;
-  const exitsCount = todayMovements.filter((m) => m.type === "exit").length;
 
-  // Calculs de valeurs
-  const totalValueEntries = todayMovements
-    .filter((m) => m.type === "entry" && m.status === "completed")
+  const entriesCount = mouvementsPeriode.filter(
+    (m) => m.type === "entry"
+  ).length;
+  const exitsCount = mouvementsPeriode.filter((m) => m.type === "exit").length;
+
+  // Valeurs réelles de la période
+  const totalValueEntries = mouvementsPeriode
+    .filter((m) => m.type === "entry")
     .reduce((sum, m) => sum + m.valeurTotale, 0);
-  const totalValueExits = todayMovements
-    .filter((m) => m.type === "exit" && m.status === "completed")
+  const totalValueExits = mouvementsPeriode
+    .filter((m) => m.type === "exit")
     .reduce((sum, m) => sum + m.valeurTotale, 0);
 
   const getStatusColor = (status: string) => {
@@ -183,6 +227,11 @@ export function StaffDashboard({ user }: StaffDashboardProps) {
           <p className="text-muted-foreground text-sm sm:text-base">
             Journal de comptabilité matière - {user.department}
           </p>
+          {chargementJournal && (
+            <p className="text-xs text-muted-foreground mt-1">
+              Synchronisation du journal…
+            </p>
+          )}
           <div className="flex items-center gap-2 mt-2 text-xs text-muted-foreground">
             <BookOpen className="h-3 w-3" />
             <span>
@@ -202,6 +251,15 @@ export function StaffDashboard({ user }: StaffDashboardProps) {
           </span>
         </div>
       </div>
+
+      {messageErreur && (
+        <p
+          role="alert"
+          className="rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm text-muted-foreground"
+        >
+          {messageErreur}
+        </p>
+      )}
 
       {/* Quick Stats */}
       <div className="grid gap-3 sm:gap-4 grid-cols-2 lg:grid-cols-4">
@@ -311,25 +369,8 @@ export function StaffDashboard({ user }: StaffDashboardProps) {
             title="Consulter Journal"
             description="Accéder au journal comptable complet avec historique et recherche avancée"
             buttonText="Ouvrir le journal"
-            onClick={() => {
-              const notification = document.createElement("div");
-              notification.className =
-                "fixed top-4 right-4 z-50 flex items-center gap-3 px-6 py-4 bg-gradient-to-r from-primary to-primary/90 text-primary-foreground rounded-lg shadow-xl animate-in slide-in-from-right-full duration-300";
-              notification.innerHTML = `
-                <div class="flex items-center justify-center w-8 h-8 bg-white/20 rounded-full">
-                  <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.746 0 3.332.477 4.5 1.253v13C19.832 18.477 18.246 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"></path>
-                  </svg>
-                </div>
-                <div>
-                  <div class="font-semibold text-sm">Journal ouvert</div>
-                  <div class="text-xs opacity-90">Accès complet au registre comptable</div>
-                </div>
-                <button onclick="this.parentElement.remove()" class="ml-4 text-white/80 hover:text-white transition-colors">×</button>
-              `;
-              document.body.appendChild(notification);
-              setTimeout(() => notification.remove(), 4000);
-            }}
+            onClick={() => onOuvrirJournal?.()}
+
             color="purple"
             className="md:col-span-2 lg:col-span-1"
           />
@@ -360,7 +401,7 @@ export function StaffDashboard({ user }: StaffDashboardProps) {
 
         {/* Mobile Card View */}
         <div className="block lg:hidden p-4 space-y-3">
-          {todayMovements.slice(0, 5).map((movement) => (
+          {mouvementsPeriode.slice(0, 5).map((movement) => (
             <div
               key={movement.id}
               className="border border-border rounded-lg p-3 space-y-2 hover:bg-muted/20 transition-colors"
@@ -408,7 +449,7 @@ export function StaffDashboard({ user }: StaffDashboardProps) {
               </div>
 
               <div className="text-xs text-muted-foreground">
-                {movement.timestamp.split(" ")[1]} • Réf:{" "}
+                {dateCourte(movement.date)} • Réf:{" "}
                 {movement.batchReference}
               </div>
             </div>
@@ -426,6 +467,9 @@ export function StaffDashboard({ user }: StaffDashboardProps) {
                   </th>
                   <th className="text-left py-3 px-4 text-sm text-muted-foreground">
                     N° Ordre
+                  </th>
+                  <th className="text-left py-3 px-4 text-sm text-muted-foreground">
+                    Référence
                   </th>
                   <th className="text-left py-3 px-4 text-sm text-muted-foreground">
                     Désignation
@@ -446,12 +490,12 @@ export function StaffDashboard({ user }: StaffDashboardProps) {
                     Statut
                   </th>
                   <th className="text-left py-3 px-4 text-sm text-muted-foreground">
-                    Heure
+                    Date
                   </th>
                 </tr>
               </thead>
               <tbody>
-                {todayMovements.slice(0, 5).map((movement) => (
+                {mouvementsPeriode.slice(0, 5).map((movement) => (
                   <tr
                     key={movement.id}
                     className="border-b border-border last:border-b-0 hover:bg-muted/30 transition-colors"
@@ -470,6 +514,9 @@ export function StaffDashboard({ user }: StaffDashboardProps) {
                     </td>
                     <td className="py-3 px-4 text-sm text-card-foreground font-mono">
                       {movement.numeroOrdre}
+                    </td>
+                    <td className="py-3 px-4 text-sm text-muted-foreground font-mono">
+                      {movement.batchReference}
                     </td>
                     <td className="py-3 px-4 text-sm text-card-foreground max-w-[200px] truncate">
                       {movement.designation}
@@ -496,7 +543,7 @@ export function StaffDashboard({ user }: StaffDashboardProps) {
                       </span>
                     </td>
                     <td className="py-3 px-4 text-sm text-muted-foreground">
-                      {movement.timestamp.split(" ")[1]}
+                      {dateCourte(movement.date)}
                     </td>
                   </tr>
                 ))}
@@ -505,14 +552,14 @@ export function StaffDashboard({ user }: StaffDashboardProps) {
           </div>
         </div>
 
-        {todayMovements.length === 0 && (
+        {mouvementsPeriode.length === 0 && (
           <div className="p-8 text-center">
             <BookOpen className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
             <h4 className="text-sm text-muted-foreground mb-2">
-              Aucune entrée journal aujourd'hui
+              Aucun mouvement sur la période sélectionnée
             </h4>
             <p className="text-xs text-muted-foreground">
-              Commencez par enregistrer une entrée ou sortie de matériel
+              Les écritures apparaissent dès qu'elles sont enregistrées en base
             </p>
           </div>
         )}

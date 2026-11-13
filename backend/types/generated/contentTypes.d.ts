@@ -1316,10 +1316,13 @@ export interface ApiReceptionPhysiqueReceptionPhysique
     publishedAt: Schema.Attribute.DateTime;
     quantite_prevue: Schema.Attribute.Integer & Schema.Attribute.Required;
     quantite_recue: Schema.Attribute.Integer & Schema.Attribute.Required;
-    sortie: Schema.Attribute.Relation<'manyToOne', 'api::sortie.sortie'> &
-      Schema.Attribute.Required;
+    sortie: Schema.Attribute.Relation<'manyToOne', 'api::sortie.sortie'>;
     statut: Schema.Attribute.Enumeration<['conforme', 'anomalie']> &
       Schema.Attribute.DefaultTo<'conforme'>;
+    transfert: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::transfert.transfert'
+    >;
     type_anomalie: Schema.Attribute.Enumeration<
       ['manquant', 'endommage', 'incorrect']
     >;

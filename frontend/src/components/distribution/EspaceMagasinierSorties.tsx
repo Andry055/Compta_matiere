@@ -4,6 +4,7 @@ import { SortieRecord } from "@/lib/api";
 import { useSortiesLive } from "@/lib/useSortiesLive";
 import { estAPreparerPourMagasinier } from "@/lib/sortieControle";
 import { estARemettre, estRemise } from "@/lib/remiseSortie";
+import { resumerMaterielTraite } from "@/lib/resumeMaterielTraite";
 import { CarteOrdrePreparation } from "./CarteOrdrePreparation";
 import { CarteOrdreRemise, RemiseOrdreSortie } from "./RemiseOrdreSortie";
 import { toast } from "sonner";
@@ -51,6 +52,10 @@ export function EspaceMagasinierSorties() {
 
   // Onglet « Remises » : sorties déjà remises (lecture seule).
   const remises = useMemo(() => sorties.filter(estRemise), [sorties]);
+
+  // Petit résumé du matériel effectivement traité (onglet « Déjà traités »),
+  // agrégé depuis les lignes des ordres signés.
+  const resumeTraites = useMemo(() => resumerMaterielTraite(traites), [traites]);
 
   // Ordre dont la remise vient d'être enregistrée : il quitte l'onglet
   // « À remettre » au rafraîchissement, mais sa carte reste affichée le temps
@@ -226,6 +231,36 @@ export function EspaceMagasinierSorties() {
           <p>{messageOngletVide}</p>
         </div>
       )}
+
+      {/* Résumé du matériel traité : visible uniquement dans « Déjà traités ». */}
+      {!premiereChargement &&
+        !premiereErreur &&
+        onglet === "traites" &&
+        resumeTraites.materiels.length > 0 && (
+          <section className="msa-resume" aria-labelledby="msa-resume-titre">
+            <h2 className="msa-resume-titre" id="msa-resume-titre">
+              Matériel traité
+            </h2>
+            <p className="msa-resume-total">
+              {resumeTraites.ordres} ordre
+              {resumeTraites.ordres > 1 ? "s" : ""} ·{" "}
+              {resumeTraites.quantiteTotale} article
+              {resumeTraites.quantiteTotale > 1 ? "s" : ""} ·{" "}
+              {resumeTraites.materiels.length} matériel
+              {resumeTraites.materiels.length > 1 ? "s" : ""}
+            </p>
+            <ul className="msa-resume-liste">
+              {resumeTraites.materiels.map((materiel) => (
+                <li key={materiel.designation} className="msa-resume-item">
+                  <span className="msa-resume-designation">
+                    {materiel.designation}
+                  </span>
+                  <span className="msa-resume-quantite">×{materiel.quantite}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
       {/* Préparation / signatures (onglets historiques) */}
       {!premiereChargement &&

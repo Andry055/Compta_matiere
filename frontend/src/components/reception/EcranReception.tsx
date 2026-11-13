@@ -9,9 +9,23 @@ import {
   getStatutRéceptionSortie,
   getReliquat,
 } from "@/lib/movements";
-import { fetchSorties, listerReceptionsPhysiques, fetchDirections, type ReceptionPhysiqueRecord } from "@/lib/api";
+import {
+  fetchSorties,
+  listerReceptionsPhysiques,
+  fetchDirections,
+  fetchTransferts,
+  creerReceptionPhysique,
+  getStrapiAuthUser,
+  type ReceptionPhysiqueRecord,
+  type RefOption,
+} from "@/lib/api";
+import {
+  transfertsArrivesDansDirection,
+  type TransfertRecord,
+} from "@/lib/transferts";
 import { User } from "../App";
 import { ListeSortiesARéceptionner } from "./ListeSortiesARéceptionner";
+import { ListeTransfertsARéceptionner } from "./ListeTransfertsARéceptionner";
 import { FormulaireRéception } from "./FormulaireRéception";
 import { DéclarationAnomalie } from "./DéclarationAnomalie";
 import { HistoriqueRéceptions } from "./HistoriqueRéceptions";
@@ -58,6 +72,14 @@ export function EcranReception({ user, onNavigate }: EcranReceptionProps) {
 
   // Identifiant stable de direction du dépositaire (résolu depuis le libellé du département).
   const [directionId, setDirectionId] = useState<string | undefined>(undefined);
+  // Référentiel des directions : permet de rapprocher l'abréviation du
+  // département (« DRH - … ») du nom porté par les transferts.
+  const [directionsRef, setDirectionsRef] = useState<RefOption[]>([]);
+
+  // Transferts inter-directions validés (affichés dans « À réceptionner »
+  // seulement s'ils arrivent dans la direction de l'utilisateur).
+  const [transfertsServeur, setTransfertsServeur] = useState<TransfertRecord[]>([]);
+  const [transfertEnCours, setTransfertEnCours] = useState<string | null>(null);
 
   const chargerDonnées = useCallback(async () => {
     setChargementSorties(true);
@@ -86,6 +108,15 @@ export function EcranReception({ user, onNavigate }: EcranReceptionProps) {
     } finally {
       setChargementReceptions(false);
     }
+
+    // Transferts inter-directions : le filtrage par direction est aussi
+    // appliqué côté client (nom complet vs abréviation du département).
+    try {
+      const transferts = await fetchTransferts();
+      setTransfertsServeur(transferts ?? []);
+    } catch {
+      setTransfertsServeur([]);
+    }
   }, []);
 
   useEffect(() => {
@@ -106,7 +137,10 @@ export function EcranReception({ user, onNavigate }: EcranReceptionProps) {
             (d.abbreviation && d.abbreviation.toLowerCase() === abbr.toLowerCase()) ||
             (d.nom && d.nom.toLowerCase() === abbr.toLowerCase())
         );
-        if (mounted) setDirectionId(correspondance?.documentId);
+        if (mounted) {
+          setDirectionsRef(directions || []);
+          setDirectionId(correspondance?.documentId);
+        }
       } catch {
         if (mounted) setDirectionId(undefined);
       }
@@ -123,8 +157,54 @@ export function EcranReception({ user, onNavigate }: EcranReceptionProps) {
     receptionsServeur
   );
 
+  // Transferts validés arrivant dans la direction et pas encore réceptionnés.
+  const transfertsAReceptionner = useMemo(() => {
+    const arrives = transfertsArrivesDansDirection(
+      transfertsServeur,
+      user.department,
+      directionsRef
+    );
+    const dejaRecus = new Set(
+      receptionsServeur
+        .map((reception) => reception.transfertId)
+        .filter((id): id is string => !!id)
+    );
+    return arrives.filter((transfert) => !dejaRecus.has(transfert.id));
+  }, [transfertsServeur, receptionsServeur, user.department, directionsRef]);
+
   const handleRecevoir = (sortie: SortieRecord) => {
     setSortieOuverte(sortie);
+  };
+
+  /** Réception physique d'un transfert entrant : enregistre la confirmation
+   *  d'arrivée. Le stock a déjà été transféré à la validation (3/3). */
+  const handleRecevoirTransfert = async (transfert: TransfertRecord) => {
+    setTransfertEnCours(transfert.id);
+    try {
+      await creerReceptionPhysique({
+        transfertId: transfert.id,
+        date_reception: new Date().toISOString(),
+        statut: "conforme",
+        quantite_prevue: transfert.quantite,
+        quantite_recue: transfert.quantite,
+        utilisateur:
+          getStrapiAuthUser()?.username || user.name || "Utilisateur connecté",
+      });
+      toast.success("Transfert réceptionné", {
+        description: `${transfert.reference} — ${transfert.quantite} unité(s) reçue(s) par votre direction.`,
+      });
+      await chargerDonnées();
+    } catch (err: unknown) {
+      const message =
+        err && typeof err === "object" && "response" in err
+          ? (err as { response?: { data?: { error?: { message?: string } } } })
+              .response?.data?.error?.message ||
+            "Impossible d'enregistrer la réception du transfert."
+          : "Impossible d'enregistrer la réception du transfert.";
+      toast.error("Échec de la réception", { description: message });
+    } finally {
+      setTransfertEnCours(null);
+    }
   };
 
   const handleAnomalie = (sortie: SortieRecord) => {
@@ -138,7 +218,8 @@ export function EcranReception({ user, onNavigate }: EcranReceptionProps) {
     toast.success("Liste actualisée");
   };
 
-  const countARéceptionner = sorties.length;
+  const countARéceptionner =
+    sorties.length + transfertsAReceptionner.length;
   const countAnomaliesOuvertes = 0; // Les anomalies proviennent désormais de l'API backend (non connectée en Phase 1)
 
   // Compter les sorties éligibles pour la remise au détenteur (reliquat = 0, statut Sortie effectuée)
@@ -191,6 +272,10 @@ export function EcranReception({ user, onNavigate }: EcranReceptionProps) {
         <div className="msc-stat">
           <div className="msc-stat__value">{countRemiseDetenteur}</div>
           <div className="msc-stat__label">Éligibles remise détenteur</div>
+        </div>
+        <div className="msc-stat">
+          <div className="msc-stat__value">{transfertsAReceptionner.length}</div>
+          <div className="msc-stat__label">Transferts entrants</div>
         </div>
         <div className="msc-stat">
           <div className="msc-stat__value">{sortiesServeur.length}</div>
@@ -284,13 +369,21 @@ export function EcranReception({ user, onNavigate }: EcranReceptionProps) {
       {/* Contenu selon l'onglet */}
       <div className="msc-content" role="tabpanel" id="panel-recevoir" aria-labelledby="tab-recevoir" hidden={onglet !== "recevoir"}>
         {onglet === "recevoir" && (
-          <ListeSortiesARéceptionner
-            sorties={sorties}
-            user={user}
-            receptionsServeur={receptionsServeur}
-            onRecevoir={handleRecevoir}
-            onAnomalie={handleAnomalie}
-          />
+          <>
+            <ListeTransfertsARéceptionner
+              transferts={transfertsAReceptionner}
+              user={user}
+              enCours={transfertEnCours}
+              onRecevoir={handleRecevoirTransfert}
+            />
+            <ListeSortiesARéceptionner
+              sorties={sorties}
+              user={user}
+              receptionsServeur={receptionsServeur}
+              onRecevoir={handleRecevoir}
+              onAnomalie={handleAnomalie}
+            />
+          </>
         )}
       </div>
       <div className="msc-content" role="tabpanel" id="panel-historique" aria-labelledby="tab-historique" hidden={onglet !== "historique"}>

@@ -120,7 +120,7 @@ export default function App() {
   // L'identifiant SSE est l'id NUMÉRIQUE Strapi (currentUser.strapiId), jamais le documentId
   // (chaîne) qui donnerait NaN et empêcherait toute correspondance avec le flux backend.
   useEffect(() => {
-    const rolesSSE = ['demandeur', 'depositaire', 'magasinier']
+    const rolesSSE = ['demandeur', 'depositaire', 'magasinier', 'logistique']
     if (currentUser?.role && rolesSSE.includes(currentUser.role)) {
       const jwt = getStrapiJwt()
       if (jwt && currentUser.strapiId != null) {
@@ -136,7 +136,7 @@ export default function App() {
 
   // Gestion des événements SSE reçus (demande_aboutie, ordre_pret_distribution, ordre_sortie_autorise, preparation_terminee, preparation_rejetee).
   useEffect(() => {
-    const rolesSSE = ['demandeur', 'depositaire', 'magasinier']
+    const rolesSSE = ['demandeur', 'depositaire', 'magasinier', 'logistique']
     if (!currentUser?.role || !rolesSSE.includes(currentUser.role)) return
 
     const unsubscribe = onSSEEvent((event) => {
@@ -277,6 +277,33 @@ export default function App() {
         })
 
         setNotificationVersion((v) => v + 1)
+      } else if (event.type === 'ordre_a_autoriser' && currentUser.role === 'logistique') {
+        // Le dépositaire vient de poser la signature 2 : l'ordre entre dans la
+        // file « À autoriser » du chef logistique.
+        const { reference, date_heure, message, sortieId } = event.data
+
+        const notificationId =
+          typeof sortieId === 'string' && sortieId
+            ? `ordre_a_autoriser-${sortieId}`
+            : undefined
+
+        pushRealtimeNotification(
+          'sortie',
+          message || `L'ordre de sortie (${reference || ''}) attend votre autorisation.`,
+          date_heure || new Date().toISOString(),
+          notificationId,
+          currentUser.role,
+          undefined,
+          typeof sortieId === 'string' ? sortieId : undefined
+        )
+
+        toast.success("Ordre à autoriser", {
+          description:
+            message ||
+            `L'ordre ${reference || ''} a été signé par le dépositaire : votre signature 3 est attendue.`,
+        })
+
+        setNotificationVersion((v) => v + 1)
       } else if (event.type === 'nouvelle_demande' && currentUser.role === 'depositaire') {
         const {
           notifId,
@@ -378,7 +405,11 @@ export default function App() {
   // Les nouveaux événements `preparation_terminee` et `preparation_rejetee`
   // sont traités de la même façon : identifiant stable basé sur sortieId.
   useEffect(() => {
-    if (currentUser?.role !== 'magasinier' && currentUser?.role !== 'depositaire') return
+    if (
+      currentUser?.role !== 'magasinier' &&
+      currentUser?.role !== 'depositaire' &&
+      currentUser?.role !== 'logistique'
+    ) return
     const jwt = getStrapiJwt()
     if (!jwt) return
     let mounted = true
@@ -411,6 +442,28 @@ export default function App() {
             notificationId,
             currentUser.role,
             demandeDocumentId
+          )
+          continue
+        }
+
+        // Traitement spécifique pour ordre_a_autoriser (chef logistique)
+        if (n.eventType === 'ordre_a_autoriser' && currentUser.role === 'logistique') {
+          const payload = n.payload ?? {}
+          const sortieId = typeof payload.sortieId === 'string' ? payload.sortieId : undefined
+          const notificationId = sortieId ? `ordre_a_autoriser-${sortieId}` : `outbox-${n.id}`
+
+          pushRealtimeNotification(
+            'sortie',
+            typeof payload.message === 'string'
+              ? payload.message
+              : `L'ordre de sortie (${payload.reference || ''}) attend votre autorisation.`,
+            (typeof payload.date_heure === 'string' && payload.date_heure) ||
+              n.createdAt ||
+              new Date().toISOString(),
+            notificationId,
+            currentUser.role,
+            undefined,
+            sortieId
           )
           continue
         }

@@ -44,8 +44,6 @@ export async function entreesSimulatees(): Promise<EntreeRecord[]> {
       ],
       signatures: {
         depositaire: "2026-02-15T10:15:00",
-        chefService1: "2026-02-15T11:05:00",
-        chefService2: "2026-02-15T14:30:00",
       },
       statutServeur: "validee",
     },
@@ -67,8 +65,6 @@ export async function entreesSimulatees(): Promise<EntreeRecord[]> {
       ],
       signatures: {
         depositaire: "2026-02-20T09:00:00",
-        chefService1: "2026-02-20T10:00:00",
-        chefService2: "2026-02-20T11:00:00",
       },
       statutServeur: "validee",
     },
@@ -90,8 +86,6 @@ export async function entreesSimulatees(): Promise<EntreeRecord[]> {
       ],
       signatures: {
         depositaire: "2026-03-01T14:00:00",
-        chefService1: "2026-03-01T15:00:00",
-        chefService2: "2026-03-01T16:00:00",
       },
       statutServeur: "validee",
     },
@@ -114,8 +108,6 @@ export async function entreesSimulatees(): Promise<EntreeRecord[]> {
       ],
       signatures: {
         depositaire: "2026-03-10T10:00:00",
-        chefService1: "2026-03-10T11:00:00",
-        chefService2: "2026-03-10T14:00:00",
       },
       statutServeur: "validee",
     },
@@ -162,7 +154,6 @@ export async function entreesEnCourSimulatees(): Promise<EntreeRecord[]> {
       ],
       signatures: {
         depositaire: "2026-03-20T09:00:00",
-        chefService1: "2026-03-20T10:00:00",
       },
       statutServeur: "verifiee",
     },

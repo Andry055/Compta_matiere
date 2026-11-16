@@ -31,8 +31,6 @@ function entreeValidee(overrides: Partial<EntreeRecord> = {}): EntreeRecord {
     ],
     signatures: {
       depositaire: "2026-05-12T10:15:00",
-      chefService1: "2026-05-12T11:05:00",
-      chefService2: "2026-05-12T14:30:00",
     },
     ...overrides,
   };
@@ -96,8 +94,6 @@ function entreeValideeSansLignes(overrides: Partial<EntreeRecord> = {}): EntreeR
     documents: [{ nom: "BL-2026-004", type: "Bon de livraison" }],
     signatures: {
       depositaire: "2026-05-15T10:00:00",
-      chefService1: "2026-05-15T11:00:00",
-      chefService2: "2026-05-15T15:00:00",
     },
     lignes: [],
     ...overrides,
@@ -148,8 +144,6 @@ describe("journal-registre : transformation des entrées en lignes de journal", 
         dateEntree: "2026-12-01",
         signatures: {
           depositaire: "2026-12-01T10:00:00",
-          chefService1: "2026-12-01T11:00:00",
-          chefService2: "2026-12-01T15:00:00",
         },
       }),
       // Entrée validée plus tôt
@@ -159,8 +153,6 @@ describe("journal-registre : transformation des entrées en lignes de journal", 
         dateEntree: "2026-01-01",
         signatures: {
           depositaire: "2026-01-01T10:00:00",
-          chefService1: "2026-01-01T11:00:00",
-          chefService2: "2026-01-01T15:00:00",
         },
       }),
     ];
@@ -183,8 +175,6 @@ describe("journal-registre : transformation des entrées en lignes de journal", 
         dateEntree: "2026-06-01", // plus récente comme date d'entrée
         signatures: {
           depositaire: "2026-06-01T10:00:00",
-          chefService1: "2026-06-01T11:00:00",
-          chefService2: "2026-06-01T15:00:00",
         },
       }),
       entreeValideeSansLignes({
@@ -193,8 +183,6 @@ describe("journal-registre : transformation des entrées en lignes de journal", 
         dateEntree: "2026-01-01", // moins récente comme date d'entrée
         signatures: {
           depositaire: "2026-01-01T10:00:00",
-          chefService1: "2026-01-01T11:00:00",
-          chefService2: "2026-01-01T15:00:00",
         },
       }),
     ];
@@ -220,8 +208,6 @@ describe("journal-registre : transformation des entrées en lignes de journal", 
         },
         signatures: {
           depositaire: "2026-03-01T10:00:00",
-          chefService1: "2026-03-01T11:00:00",
-          chefService2: "2026-03-01T15:00:00",
         },
       }),
     ];
@@ -241,8 +227,6 @@ describe("journal-registre : transformation des entrées en lignes de journal", 
         documents: [], // aucune pièce jointe
         signatures: {
           depositaire: "2026-07-01T10:00:00",
-          chefService1: "2026-07-01T11:00:00",
-          chefService2: "2026-07-01T15:00:00",
         },
       }),
     ];
@@ -264,8 +248,6 @@ describe("journal-registre : transformation des entrées en lignes de journal", 
         ],
         signatures: {
           depositaire: "2026-08-01T10:00:00",
-          chefService1: "2026-08-01T11:00:00",
-          chefService2: "2026-08-01T15:00:00",
         },
       }),
     ];
@@ -285,8 +267,6 @@ describe("journal-registre : transformation des entrées en lignes de journal", 
         documents: [],
         signatures: {
           depositaire: "2026-09-01T10:00:00",
-          chefService1: "2026-09-01T11:00:00",
-          chefService2: "2026-09-01T15:00:00",
         },
       }),
     ];
@@ -328,8 +308,6 @@ describe("journal-registre : transformation des entrées en lignes de journal", 
       ],
       signatures: {
         depositaire: "2026-10-01T10:00:00",
-        chefService1: "2026-10-01T11:00:00",
-        chefService2: "2026-10-01T15:00:00",
       },
     });
 

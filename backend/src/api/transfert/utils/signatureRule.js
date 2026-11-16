@@ -13,34 +13,12 @@ const SIGNATURES = {
     flag: 'logistique_signed',
     dateField: 'date_signature_logistique',
   },
-  chef_service_1: {
-    flag: 'chef_service_1_signed',
-    dateField: 'date_signature_chef_service_1',
-  },
-  chef_service_2: {
-    flag: 'chef_service_2_signed',
-    dateField: 'date_signature_chef_service_2',
-  },
 };
 
-const NOUVEAU_CIRCUIT = ['responsable_transfert', 'depositaire', 'logistique'];
-const ANCIEN_CIRCUIT = [
-  'responsable_transfert',
-  'depositaire',
-  'chef_service_1',
-  'chef_service_2',
-];
+const CIRCUIT = ['responsable_transfert', 'depositaire', 'logistique'];
 
-function circuitTransfert(transfert = {}) {
-  const ancienCircuit =
-    !!transfert.chef_service_1 ||
-    !!transfert.chef_service_2 ||
-    transfert.chef_service_1_signed === true ||
-    transfert.chef_service_2_signed === true ||
-    !!transfert.date_signature_chef_service_1 ||
-    !!transfert.date_signature_chef_service_2;
-
-  return ancienCircuit ? ANCIEN_CIRCUIT : NOUVEAU_CIRCUIT;
+function circuitTransfert() {
+  return CIRCUIT;
 }
 
 function appliquerRegleSignature(data, existing) {
@@ -52,8 +30,7 @@ function appliquerRegleSignature(data, existing) {
     }
   });
 
-  const circuit = circuitTransfert(merged);
-  const signaturesCompletes = circuit.every(
+  const signaturesCompletes = CIRCUIT.every(
     (role) => merged[SIGNATURES[role].flag] === true
   );
   if (signaturesCompletes) {

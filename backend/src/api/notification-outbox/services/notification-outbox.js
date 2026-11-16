@@ -29,6 +29,8 @@ const EVENT_TYPE_PAR_ROLE = {
   // Nouveaux types pour les notifications de préparation (magasinier → dépositaire)
   depositaire_preparation_terminee: 'preparation_terminee',
   depositaire_preparation_rejetee: 'preparation_rejetee',
+  // Dépositaire → chef logistique : la signature 2 est posée, la 3 est attendue.
+  logistique_ordre_a_autoriser: 'ordre_a_autoriser',
 };
 
 /**
@@ -57,6 +59,7 @@ const ROLE_REEL_PAR_PARAM = {
   demandeur: 'demandeur',
   depositaire_preparation_terminee: 'depositaire',
   depositaire_preparation_rejetee: 'depositaire',
+  logistique_ordre_a_autoriser: 'logistique',
   // Réception physique : toujours notifiée au dépositaire.
   reception_partielle: 'depositaire',
   reception_complete: 'depositaire',

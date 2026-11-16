@@ -11,16 +11,12 @@
  *   POST /api/transferts/:documentId/sign signature contrôlée par rôle (auth)
  *
  * Règle métier stricte : un transfert n'est « validee » QUE si TOUTES les
- * signatures attendues sont présentes, dans l'ordre du circuit. Deux circuits
- * coexistent (mêmes règles que frontend/src/lib/transferts.ts) :
+ * signatures attendues sont présentes, dans l'ordre du circuit (mêmes règles
+ * que frontend/src/lib/transferts.ts) :
  *
- *   NOUVEAU — transfert vers une autre Direction — 3 signatures :
- *     1/3 Responsable du transfert (le créateur, ou l'admin)
- *     2/3 Dépositaire
- *     3/3 Logistique
- *   ANCIEN — enregistrements portant encore les chefs de service — 4 :
- *     1/4 Responsable du transfert, 2/4 Dépositaire,
- *     3/4 Chef de service 1, 4/4 Chef de service 2
+ *   1/3 Responsable du transfert (le créateur, ou l'admin)
+ *   2/3 Dépositaire
+ *   3/3 Logistique
  *
  * Un profil « demandeur » ne peut jamais signer à la place d'un responsable
  * (sauf 1/3 sur SON propre transfert, en tant que créateur). Le contrôle est
@@ -61,18 +57,6 @@ const SIGNATURE_ROLES = {
     signerField: 'signataire_logistique',
     order: 3,
   },
-  chef_service_1: {
-    flag: 'chef_service_1_signed',
-    dateField: 'date_signature_chef_service_1',
-    signerField: 'signataire_chef_service_1',
-    order: 4,
-  },
-  chef_service_2: {
-    flag: 'chef_service_2_signed',
-    dateField: 'date_signature_chef_service_2',
-    signerField: 'signataire_chef_service_2',
-    order: 5,
-  },
 };
 
 /**
@@ -81,14 +65,10 @@ const SIGNATURE_ROLES = {
  *   responsable_transfert -> le CRÉATEUR du transfert (ou admin)
  *   depositaire           -> depositaire (ou admin)
  *   logistique            -> logistique (ou admin)
- *   chef_service_1        -> magasinier (ou admin)
- *   chef_service_2        -> logistique (ou admin)
  */
 const ROLE_FOR_SIGNATURE = {
   depositaire: ['depositaire'],
   logistique: ['logistique'],
-  chef_service_1: ['magasinier'],
-  chef_service_2: ['logistique'],
 };
 
 function forbid(ctx, message, status = 403) {
@@ -405,13 +385,9 @@ module.exports = guardedCoreController(createCoreController, TRANSFERT_UID, {
           responsable_transfert: body.responsable_transfert || null,
           depositaire: body.depositaire || null,
           logistique: body.logistique || null,
-          chef_service_1: body.chef_service_1 || null,
-          chef_service_2: body.chef_service_2 || null,
           responsable_transfert_signed: false,
           depositaire_signed: false,
           logistique_signed: false,
-          chef_service_1_signed: false,
-          chef_service_2_signed: false,
           statut: 'en_attente',
           historique: [
             {
@@ -442,10 +418,9 @@ module.exports = guardedCoreController(createCoreController, TRANSFERT_UID, {
   /**
    * POST /api/transferts/:documentId/sign
    * Signature d'un transfert :
-   *   { role: 'responsable_transfert' | 'depositaire' | 'logistique'
-   *     | 'chef_service_1' | 'chef_service_2' }
+   *   { role: 'responsable_transfert' | 'depositaire' | 'logistique' }
    * - le rôle connecté doit correspondre au signataire demandé ;
-   * - le circuit attendu est 3 signatures (nouveau) ou 4 (ancien) ;
+   * - le circuit attendu est de 3 signatures ;
    * - l'ordre du workflow est respecté ;
    * - une signature déjà posée ne peut pas être re-signée (409) ;
    * - un transfert validé n'est plus modifiable ;
@@ -460,7 +435,7 @@ module.exports = guardedCoreController(createCoreController, TRANSFERT_UID, {
     if (!SIGNATURE_ROLES[roleKey]) {
       return badRequest(
         ctx,
-        'Rôle de signature inconnu (responsable_transfert, depositaire, logistique, chef_service_1, chef_service_2).'
+        'Rôle de signature inconnu (responsable_transfert, depositaire, logistique).'
       );
     }
 
@@ -488,8 +463,7 @@ module.exports = guardedCoreController(createCoreController, TRANSFERT_UID, {
 
     const config = SIGNATURE_ROLES[roleKey];
 
-    // --- Circuit attendu pour CE transfert (3 validations, ou 4 pour les
-    //     anciens enregistrements qui portent encore des chefs de service) ----
+    // --- Circuit attendu pour CE transfert : 3 validations -------------------
     const circuit = circuitTransfert(transfert);
     const attendues = circuit.length;
     if (!circuit.includes(roleKey)) {
@@ -556,7 +530,7 @@ module.exports = guardedCoreController(createCoreController, TRANSFERT_UID, {
     const destination = apres.direction_destinataire || apres.service_destinataire || '—';
     const origine = apres.direction || '—';
 
-    let statutFinal = 'en_attente'; // partiellement signée (1/3…2/3, ou 1/4…3/4)
+    let statutFinal = 'en_attente'; // partiellement signée (1/3…2/3)
     if (nbSignatures === attendues) {
       // Validation finale UNIQUEMENT ici (n/n).
       await app.documents(TRANSFERT_UID).update({ documentId, data: { statut: 'validee' } });

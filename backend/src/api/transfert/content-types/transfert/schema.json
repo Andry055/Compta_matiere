@@ -102,32 +102,6 @@
     "signataire_logistique": {
       "type": "string"
     },
-    "chef_service_1": {
-      "type": "string"
-    },
-    "chef_service_1_signed": {
-      "type": "boolean",
-      "default": false
-    },
-    "date_signature_chef_service_1": {
-      "type": "string"
-    },
-    "signataire_chef_service_1": {
-      "type": "string"
-    },
-    "chef_service_2": {
-      "type": "string"
-    },
-    "chef_service_2_signed": {
-      "type": "boolean",
-      "default": false
-    },
-    "date_signature_chef_service_2": {
-      "type": "string"
-    },
-    "signataire_chef_service_2": {
-      "type": "string"
-    },
     "historique": {
       "type": "json"
     }

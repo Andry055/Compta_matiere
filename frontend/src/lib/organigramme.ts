@@ -6,7 +6,7 @@
 //  - un référentiel de repli hors ligne (formulaire toujours utilisable),
 //  - le filtrage « les services dépendent de la direction sélectionnée »,
 //  - la résolution automatique des responsables d'un service
-//    (Dépositaire du service, Chef de service 1, Chef de service 2).
+//    (Dépositaire du service).
 //
 // Aucun « Dépositaire général » : l'entrée se fait au niveau du service.
 // ---------------------------------------------------------------------------
@@ -38,8 +38,6 @@ export const DIRECTIONS_DEMO: DirectionDemo[] = [
         directionId: `${DEMO_PREFIXE}dir-daf`,
         depositaire: "Jean Rakoto",
         responsable: "Responsable Comptabilité",
-        chefService1: "Responsable Comptabilité",
-        chefService2: "Chef de service adjoint",
       },
       {
         documentId: `${DEMO_PREFIXE}svc-daf-rh`,
@@ -47,8 +45,6 @@ export const DIRECTIONS_DEMO: DirectionDemo[] = [
         directionId: `${DEMO_PREFIXE}dir-daf`,
         depositaire: "Hery Rasoa",
         responsable: "Responsable RH",
-        chefService1: "Responsable RH",
-        chefService2: "Chef de service adjoint",
       },
       {
         documentId: `${DEMO_PREFIXE}svc-daf-it`,
@@ -56,8 +52,6 @@ export const DIRECTIONS_DEMO: DirectionDemo[] = [
         directionId: `${DEMO_PREFIXE}dir-daf`,
         depositaire: "Mialy Andria",
         responsable: "Responsable Informatique",
-        chefService1: "Responsable Informatique",
-        chefService2: "Chef de service adjoint",
       },
       {
         documentId: `${DEMO_PREFIXE}svc-daf-log`,
@@ -65,8 +59,6 @@ export const DIRECTIONS_DEMO: DirectionDemo[] = [
         directionId: `${DEMO_PREFIXE}dir-daf`,
         depositaire: "Tovo Ranaivo",
         responsable: "Responsable Logistique",
-        chefService1: "Responsable Logistique",
-        chefService2: "Chef de service adjoint",
       },
     ],
   },
@@ -82,8 +74,6 @@ export const DIRECTIONS_DEMO: DirectionDemo[] = [
         directionId: `${DEMO_PREFIXE}dir-drh`,
         depositaire: "Noro Hainga",
         responsable: "Responsable DRH",
-        chefService1: "Responsable DRH",
-        chefService2: "Chef de service adjoint",
       },
       {
         documentId: `${DEMO_PREFIXE}svc-drh-admin`,
@@ -91,8 +81,6 @@ export const DIRECTIONS_DEMO: DirectionDemo[] = [
         directionId: `${DEMO_PREFIXE}dir-drh`,
         depositaire: "Lova Andriam",
         responsable: "Responsable Administration",
-        chefService1: "Responsable Administration",
-        chefService2: "Chef de service adjoint",
       },
     ],
   },
@@ -108,8 +96,6 @@ export const DIRECTIONS_DEMO: DirectionDemo[] = [
         directionId: `${DEMO_PREFIXE}dir-dsi`,
         depositaire: "Faly Rakoto",
         responsable: "Responsable Développement",
-        chefService1: "Responsable Développement",
-        chefService2: "Chef de service adjoint",
       },
       {
         documentId: `${DEMO_PREFIXE}svc-dsi-exp`,
@@ -117,8 +103,6 @@ export const DIRECTIONS_DEMO: DirectionDemo[] = [
         directionId: `${DEMO_PREFIXE}dir-dsi`,
         depositaire: "Haja Nira",
         responsable: "Responsable Exploitation",
-        chefService1: "Responsable Exploitation",
-        chefService2: "Chef de service adjoint",
       },
     ],
   },
@@ -159,15 +143,12 @@ export function filtrerServicesParDirection(
 
 export interface ResponsablesService {
   depositaire: string;
-  chefService1: string;
-  chefService2: string;
 }
 
 /**
- * Responsables automatiques d'un service (récupérés dès la sélection de la
- * Direction et du Service) : Dépositaire du service, Chef de service 1,
- * Chef de service 2. Replis successifs : champs dédiés → responsable du
- * service → directeur de la direction.
+ * Responsable automatique d'un service (récupéré dès la sélection de la
+ * Direction et du Service) : le Dépositaire du service. Replis successifs :
+ * champ dédié → responsable du service → directeur de la direction.
  */
 export function responsablesDuService(
   service: RefOption | undefined,
@@ -175,8 +156,5 @@ export function responsablesDuService(
 ): ResponsablesService {
   const depositaire =
     service?.depositaire || service?.responsable || direction?.directeur || "";
-  const chefService1 = service?.chefService1 || service?.responsable || "";
-  const chefService2 =
-    service?.chefService2 || direction?.directeur || service?.responsable || "";
-  return { depositaire, chefService1, chefService2 };
+  return { depositaire };
 }

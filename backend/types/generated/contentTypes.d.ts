@@ -1019,6 +1019,7 @@ export interface ApiNotificationOutboxNotificationOutbox
         'nouvelle_demande',
         'preparation_terminee',
         'preparation_rejetee',
+        'ordre_a_autoriser',
       ]
     > &
       Schema.Attribute.Required;
@@ -1477,8 +1478,6 @@ export interface ApiServiceService extends Struct.CollectionTypeSchema {
     draftAndPublish: true;
   };
   attributes: {
-    chef_service_1: Schema.Attribute.String;
-    chef_service_2: Schema.Attribute.String;
     createdAt: Schema.Attribute.DateTime;
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
@@ -1657,20 +1656,12 @@ export interface ApiTransfertTransfert extends Struct.CollectionTypeSchema {
     draftAndPublish: false;
   };
   attributes: {
-    chef_service_1: Schema.Attribute.String;
-    chef_service_1_signed: Schema.Attribute.Boolean &
-      Schema.Attribute.DefaultTo<false>;
-    chef_service_2: Schema.Attribute.String;
-    chef_service_2_signed: Schema.Attribute.Boolean &
-      Schema.Attribute.DefaultTo<false>;
     createdAt: Schema.Attribute.DateTime;
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
     createur: Schema.Attribute.String;
     createur_email: Schema.Attribute.String;
     date: Schema.Attribute.Date & Schema.Attribute.Required;
-    date_signature_chef_service_1: Schema.Attribute.String;
-    date_signature_chef_service_2: Schema.Attribute.String;
     date_signature_depositaire: Schema.Attribute.String;
     date_signature_logistique: Schema.Attribute.String;
     date_signature_responsable_transfert: Schema.Attribute.String;
@@ -1704,8 +1695,6 @@ export interface ApiTransfertTransfert extends Struct.CollectionTypeSchema {
       Schema.Attribute.DefaultTo<false>;
     service_destinataire: Schema.Attribute.String;
     service_source: Schema.Attribute.String;
-    signataire_chef_service_1: Schema.Attribute.String;
-    signataire_chef_service_2: Schema.Attribute.String;
     signataire_depositaire: Schema.Attribute.String;
     signataire_logistique: Schema.Attribute.String;
     signataire_responsable_transfert: Schema.Attribute.String;

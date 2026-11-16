@@ -171,17 +171,7 @@ export async function genererPdfTransfert(
     head: [["Validation", "Responsable désigné", "Statut", "Signataire", "Date"]],
     body: validations.map((v) => [
       v.label,
-      a.responsables[
-        v.key === "responsableTransfert"
-          ? "responsableTransfert"
-          : v.key === "depositaire"
-          ? "depositaire"
-          : v.key === "logistique"
-          ? "logistique"
-          : v.key === "chefService1"
-          ? "chefService1"
-          : "chefService2"
-      ] || "—",
+      a.responsables[v.key] || "—",
       v.signed ? "Signé" : "En attente",
       v.signataire || "—",
       v.signed ? dateHeureFr(v.date) : "—",
@@ -485,17 +475,7 @@ export async function genererExcelTransfert(a: TransfertRecord): Promise<void> {
   ligne += 1;
 
   for (const v of getValidationsTransfert(a)) {
-    const responsable = a.responsables[
-      v.key === "responsableTransfert"
-        ? "responsableTransfert"
-        : v.key === "depositaire"
-        ? "depositaire"
-        : v.key === "logistique"
-        ? "logistique"
-        : v.key === "chefService1"
-        ? "chefService1"
-        : "chefService2"
-    ] || "—";
+    const responsable = a.responsables[v.key] || "—";
     fusionner(`A${ligne}:B${ligne}`, v.label, { font: { size: 9, bold: true } });
     fusionner(`C${ligne}:D${ligne}`, responsable, { font: { size: 9 } });
     fusionner(`E${ligne}:E${ligne}`, v.signed ? "✓ Signé" : "En attente", {

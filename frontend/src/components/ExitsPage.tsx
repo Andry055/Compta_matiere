@@ -270,28 +270,28 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
 
   const statCards = [
     {
-      label: "Total des sorties",
+      label: isDemandeur ? "Total des transferts" : "Total des sorties",
       value: stats.total,
       icon: Package,
       iconClass:
         "bg-blue-100 text-blue-600 rounded-lg dark:bg-blue-900/30 dark:text-blue-400",
     },
     {
-      label: `Sorties du mois (${stats.moisLabel})`,
+      label: `${isDemandeur ? "Transferts" : "Sorties"} du mois (${stats.moisLabel})`,
       value: stats.duMois,
       icon: ArrowUpFromLine,
       iconClass:
         "bg-purple-100 text-purple-600 rounded-lg dark:bg-purple-900/30 dark:text-purple-400",
     },
     {
-      label: "Sorties en attente",
+      label: isDemandeur ? "Transferts en attente" : "Sorties en attente",
       value: stats.enAttente,
       icon: Clock,
       iconClass:
         "bg-orange-100 text-orange-600 rounded-lg dark:bg-orange-900/30 dark:text-orange-400",
     },
     {
-      label: "Sorties validées",
+      label: isDemandeur ? "Transferts validés" : "Sorties validées",
       value: stats.validees,
       icon: CheckCircle2,
       iconClass:
@@ -309,7 +309,7 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
           </h1>
           <p className="text-muted-foreground text-sm sm:text-base">
             {isDemandeur
-              ? "Sorties et transferts de matériels de votre direction"
+              ? "Transferts validés partant de votre direction"
               : "Suivi des sorties de matériels"}
           </p>
           <div className="mt-1 text-xs text-muted-foreground">
@@ -352,10 +352,10 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
 
       {isDemandeur && (
         <Message variant="info" size="sm" icon={BadgeCheck}>
-          Périmètre : sorties concernant {user?.department || "votre service"},
-          ainsi que les transferts partis de votre direction (jamais ceux des
-          autres directions). La validation et la préparation relèvent du
-          responsable habilité.
+          Périmètre : uniquement les transferts <strong>validés</strong> par les
+          3 signataires (responsable du transfert, dépositaire, logistique)
+          partant de {user?.department || "votre direction"}. Aucune sortie de
+          stock ni transfert d'une autre direction n'est affiché.
         </Message>
       )}
 
@@ -529,11 +529,14 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
       <div className="cm-panel cm-panel-solid rounded-lg">
         <div className="p-4 sm:p-6 border-b border-border">
           <h3 className="text-lg text-card-foreground">
-            Tableau des sorties ({filtered.length})
+            {isDemandeur
+              ? `Tableau des transferts (${filtered.length})`
+              : `Tableau des sorties (${filtered.length})`}
           </h3>
           <p className="text-sm text-muted-foreground mt-1">
-            Demande → Validation → Préparation → Sortie → Bénéficiaire →
-            Historique
+            {isDemandeur
+              ? "Transferts validés partant de votre direction"
+              : "Demande → Validation → Préparation → Sortie → Bénéficiaire → Historique"}
           </p>
         </div>
         <div className="p-4 sm:p-6">
@@ -541,15 +544,27 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
             <table className="w-full">
               <thead>
                 <tr className="border-b border-border">
-                  <th className="text-left py-3 px-3 text-sm text-muted-foreground">Référence de sortie</th>
-                  <th className="text-left py-3 px-3 text-sm text-muted-foreground">Date de sortie</th>
+                  <th className="text-left py-3 px-3 text-sm text-muted-foreground">
+                    {isDemandeur ? "Référence transfert" : "Référence de sortie"}
+                  </th>
+                  <th className="text-left py-3 px-3 text-sm text-muted-foreground">
+                    {isDemandeur ? "Date du transfert" : "Date de sortie"}
+                  </th>
                   <th className="text-left py-3 px-3 text-sm text-muted-foreground">Matériel</th>
                   <th className="text-left py-3 px-3 text-sm text-muted-foreground">Catégorie</th>
                   <th className="text-left py-3 px-3 text-sm text-muted-foreground">Quantité</th>
-                  <th className="text-left py-3 px-3 text-sm text-muted-foreground">Service demandeur</th>
-                  <th className="text-left py-3 px-3 text-sm text-muted-foreground">Direction</th>
-                  <th className="text-left py-3 px-3 text-sm text-muted-foreground">Demande associée</th>
-                  <th className="text-left py-3 px-3 text-sm text-muted-foreground">Bénéficiaire</th>
+                  <th className="text-left py-3 px-3 text-sm text-muted-foreground">
+                    {isDemandeur ? "Service d'origine" : "Service demandeur"}
+                  </th>
+                  <th className="text-left py-3 px-3 text-sm text-muted-foreground">
+                    {isDemandeur ? "Direction d'origine" : "Direction"}
+                  </th>
+                  {!isDemandeur && (
+                    <th className="text-left py-3 px-3 text-sm text-muted-foreground">Demande associée</th>
+                  )}
+                  <th className="text-left py-3 px-3 text-sm text-muted-foreground">
+                    {isDemandeur ? "Direction destinataire" : "Bénéficiaire"}
+                  </th>
                   <th className="text-left py-3 px-3 text-sm text-muted-foreground">Responsable</th>
                   <th className="text-left py-3 px-3 text-sm text-muted-foreground">Statut</th>
                   <th className="text-left py-3 px-3 text-sm text-muted-foreground">Actions</th>
@@ -559,12 +574,14 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
                 {visibleRows.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={12}
+                      colSpan={isDemandeur ? 11 : 12}
                       className="py-10 text-center text-sm text-muted-foreground"
                     >
                       {isDemandeur && scopedRecords.length === 0
-                        ? "Aucune sortie enregistrée"
-                        : "Aucune sortie ne correspond aux critères."}
+                        ? "Aucun transfert validé ne part de votre direction"
+                        : isDemandeur
+                          ? "Aucun transfert ne correspond aux critères."
+                          : "Aucune sortie ne correspond aux critères."}
                     </td>
                   </tr>
                 ) : (
@@ -594,6 +611,7 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
                       <td className="py-3 px-3 text-sm text-card-foreground">
                         {sortie.direction}
                       </td>
+                      {!isDemandeur && (
                       <td className="py-3 px-3 text-sm">
                         {sortie.demandeId && onViewRequest ? (
                           <button
@@ -612,6 +630,7 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
                           <span className="text-muted-foreground">—</span>
                         )}
                       </td>
+                      )}
                       <td className="py-3 px-3 text-sm text-card-foreground">
                         {sortie.beneficiaire}
                       </td>

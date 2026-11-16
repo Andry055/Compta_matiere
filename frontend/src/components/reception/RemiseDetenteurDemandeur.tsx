@@ -570,7 +570,7 @@ function FormulaireRemiseDetenteur({
                           onChange={(e) =>
                             handleLigneChange(index, "detenteurFonction", e.target.value)
                           }
-                          placeholder="Ex: Chef de service IT"
+                          placeholder="Ex: Responsable informatique"
                           disabled={isSubmitting}
                           className="msc-form__input"
                         />

@@ -5,10 +5,11 @@
 // direction. Mais, vu du demandeur, il constitue bien une sortie de SA
 // direction : il doit donc apparaître dans la page Sorties.
 //
-// Règle de périmètre : uniquement les transferts PARTANT de la direction du
-// compte (« transfert de direction »), jamais l'ensemble des transferts de
-// toutes les directions. Les autres profils (dépositaire, magasinier,
-// logistique, comptable, admin) gardent la liste des sorties telle quelle.
+// Règle de périmètre : pour le Demandeur, la page ne montre QUE les transferts
+// VALIDÉS (3 signatures) PARTANT de sa direction — pas les sorties de stock,
+// pas les transferts des autres directions, pas ceux qu'il reçoit. Les autres
+// profils (dépositaire, magasinier, logistique, comptable, admin) gardent la
+// liste des sorties telle quelle.
 // ---------------------------------------------------------------------------
 
 import { SortieRecord, sortiesPerimetre } from "./movements";
@@ -58,9 +59,9 @@ export function transfertEnSortie(t: TransfertRecord): LigneSortie {
 }
 
 /**
- * Lignes de la page Sorties : les sorties du périmètre habituel, plus — pour
- * un demandeur — les transferts partant de sa direction, triés par date
- * décroissante.
+ * Lignes de la page Sorties : les sorties du périmètre habituel pour les rôles
+ * habilités ; pour un demandeur, UNIQUEMENT les transferts validés partant de
+ * sa direction (aucune sortie de stock), triés par date décroissante.
  */
 export function sortiesDeDirection(
   records: SortieRecord[],
@@ -72,13 +73,15 @@ export function sortiesDeDirection(
   if (!user || user.role !== "demandeur") return sorties;
 
   const libelles = libellesDirectionUtilisateur(user.department, directions);
-  if (libelles.length === 0) return sorties;
+  if (libelles.length === 0) return [];
 
-  const partants = (transferts || [])
-    .filter((t) => libelleDeDirection(t.direction, libelles))
-    .map(transfertEnSortie);
-
-  return [...sorties, ...partants].sort((a, b) =>
-    (b.dateSortie || "").localeCompare(a.dateSortie || "")
-  );
+  // Demandeur : pas de sorties de stock, seulement SES transferts validés.
+  return (transferts || [])
+    .filter(
+      (t) =>
+        libelleDeDirection(t.direction, libelles) &&
+        getStatutTransfertAffiche(t) === "Validée"
+    )
+    .map(transfertEnSortie)
+    .sort((a, b) => (b.dateSortie || "").localeCompare(a.dateSortie || ""));
 }

@@ -166,6 +166,28 @@ export function Distribution({ initialDemande, onInitialDemandeConsumed, sortieC
     loadUserRole();
   }, []);
 
+  // Badge de l'onglet « Ordres de sortie » : nombre d'ordres en attente de LA
+  // signature du dépositaire (2/3). Même compteur serveur filtré que le badge
+  // du menu : `statut = en_preparation`, signature magasinier posée, signature
+  // dépositaire absente. Il n'est pas « marqué lu » : il se solde en signant.
+  const [ordresASigner, setOrdresASigner] = useState<number>(0);
+  useEffect(() => {
+    if (userRole !== "depositaire") {
+      setOrdresASigner(0);
+      return;
+    }
+    const unsubscribe = sortiesActionsStore.subscribe((state) => {
+      if (state.totalASignerDepositaire !== null) {
+        setOrdresASigner(state.totalASignerDepositaire);
+      }
+    });
+    const liberer = sortiesActionsStore.acquire({ depositaire: true });
+    return () => {
+      unsubscribe();
+      liberer();
+    };
+  }, [userRole]);
+
   // État du filtre pour la liste des ordres de sortie (versionné pour forcer la bascule à chaque création)
   const [filtreSorties, setFiltreSorties] = useState<{ statut: string; version: number }>({
     statut: "toutes",
@@ -340,6 +362,15 @@ export function Distribution({ initialDemande, onInitialDemandeConsumed, sortieC
             <TabsTrigger value="ordres" className="flex items-center gap-2">
               <Truck className="h-4 w-4" />
               Ordres de sortie
+              {userRole === "depositaire" && ordresASigner > 0 && (
+                <span
+                  className="ml-1 inline-flex min-w-5 items-center justify-center rounded-full border border-current px-1.5 py-0.5 text-xs font-semibold text-current"
+                  title={`${ordresASigner} ordre(s) de sortie en attente de votre signature`}
+                  aria-label={`${ordresASigner} ordre(s) de sortie en attente de votre signature`}
+                >
+                  {ordresASigner}
+                </span>
+              )}
             </TabsTrigger>
           </TabsList>
 

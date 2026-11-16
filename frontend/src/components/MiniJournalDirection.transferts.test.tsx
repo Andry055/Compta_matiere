@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MiniJournalDirection } from "./MiniJournalDirection";
 import type { TransfertRecord } from "../lib/transferts";
 import type { User } from "../App";
@@ -86,10 +86,90 @@ describe("Mini-journal de la direction destinataire", () => {
     };
     render(<MiniJournalDirection user={user} />);
 
-    expect(await screen.findByText("Arrivées (1)")).toBeTruthy();
+    expect(await screen.findByText("Entrants (1)")).toBeTruthy();
     expect(screen.getByText("TRF-2026-002")).toBeTruthy();
     expect(screen.getByText("Validée")).toBeTruthy();
     expect(screen.queryByText("TRF-2026-001")).toBeNull();
+  });
+
+  it("présente un transfert validé partant de la direction dans l'onglet Sortants", async () => {
+    vi.mocked(fetchTransferts).mockResolvedValue([
+      transfert(
+        "TRF-2026-020",
+        ["responsableTransfert", "depositaire", "logistique"],
+        "Direction Financière"
+      ),
+    ]);
+
+    const user: User = {
+      id: "direction-user",
+      name: "Agent",
+      email: "agent@example.test",
+      role: "demandeur",
+      department: "Direction des Ressources Humaines",
+      permissions: [],
+    };
+    render(<MiniJournalDirection user={user} />);
+
+    expect(await screen.findByText("Sortants (1)")).toBeTruthy();
+    // Les onglets Radix s'activent au pointer down (pas au seul `click`).
+    const ongletSorties = screen.getByRole("tab", { name: /Sortants/ });
+    fireEvent.mouseDown(ongletSorties, { button: 0 });
+    fireEvent.click(ongletSorties);
+    // Le matériel affiché est UNIQUEMENT celui du transfert (pas tout le
+    // matériel de la direction), avec la direction d'origine et la destination.
+    expect(screen.getByText("TRF-2026-020")).toBeTruthy();
+    const ligne = screen.getByText("TRF-2026-020").closest("tr");
+    expect(ligne?.textContent).toContain("Matériel TRF-2026-020");
+    expect(ligne?.textContent).toContain("Direction des Ressources Humaines");
+    expect(ligne?.textContent).toContain("Direction Financière");
+    expect(ligne?.textContent).toContain("Validée");
+  });
+
+  it("n'affiche ni les sorties de stock ni les transferts non validés dans l'onglet Sortants", async () => {
+    vi.mocked(fetchDirections).mockResolvedValue([]);
+    vi.mocked(fetchEntreesDetail).mockResolvedValue({ ok: true, entrees: [] });
+    vi.mocked(fetchTransferts).mockResolvedValue([
+      transfert("TRF-2026-030", ["responsableTransfert", "depositaire"]),
+    ]);
+    vi.mocked(fetchAllSortiesOrThrow).mockResolvedValue([
+      {
+        id: "sortie-remise",
+        reference: "SOR-2026-001",
+        dateSortie: "2026-11-09",
+        dateRemise: "2026-11-10",
+        materiel: "Chaise remise",
+        categorie: "Mobilier",
+        quantite: 1,
+        serviceDemandeur: "Service Gestion Personnel",
+        direction: "Direction des Ressources Humaines",
+        beneficiaire: "Agent",
+        responsable: "Dépositaire",
+        statut: "Sortie effectuée",
+        justificatif: "",
+        documents: [],
+      } satisfies SortieRecord,
+    ]);
+
+    const user: User = {
+      id: "direction-user",
+      name: "Agent",
+      email: "agent@example.test",
+      role: "demandeur",
+      department: "Direction des Ressources Humaines",
+      permissions: [],
+    };
+    render(<MiniJournalDirection user={user} />);
+
+    expect(await screen.findByText("Sortants (0)")).toBeTruthy();
+    const ongletSorties = screen.getByRole("tab", { name: /Sortants/ });
+    fireEvent.mouseDown(ongletSorties, { button: 0 });
+    fireEvent.click(ongletSorties);
+    expect(
+      screen.getByText("Aucun transfert validé ne part de votre direction.")
+    ).toBeTruthy();
+    expect(screen.queryByText("SOR-2026-001")).toBeNull();
+    expect(screen.queryByText("TRF-2026-030")).toBeNull();
   });
 
   it("rapproche l'abréviation du département du nom complet de la direction du transfert", async () => {
@@ -100,12 +180,18 @@ describe("Mini-journal de la direction destinataire", () => {
         abbreviation: "DRH",
       },
     ]);
+    // Transfert ENTRANT (origine : une autre direction) : le test porte sur le
+    // rapprochement « DRH » ↔ « Direction des Ressources Humaines ».
     vi.mocked(fetchTransferts).mockResolvedValue([
-      transfert(
-        "TRF-2026-010",
-        ["responsableTransfert", "depositaire", "logistique"],
-        "Direction des Ressources Humaines"
-      ),
+      {
+        ...transfert(
+          "TRF-2026-010",
+          ["responsableTransfert", "depositaire", "logistique"],
+          "Direction des Ressources Humaines"
+        ),
+        direction: "Direction Financière",
+        serviceSource: "Service Comptabilité Matière",
+      },
     ]);
 
     const user: User = {

@@ -315,7 +315,7 @@ describe("RemiseDetenteurDemandeur", () => {
     fireEvent.change(inputs[0], { target: { value: "Rakoto" } });
     fireEvent.change(inputs[1], { target: { value: "Rasoa" } });
 
-    const fonctionInputs = screen.getAllByPlaceholderText("Ex: Chef de service IT");
+    const fonctionInputs = screen.getAllByPlaceholderText("Ex: Responsable informatique");
     fireEvent.change(fonctionInputs[0], { target: { value: "Chef IT" } });
     fireEvent.change(fonctionInputs[1], { target: { value: "Assistant IT" } });
 
@@ -426,7 +426,7 @@ describe("RemiseDetenteurDemandeur", () => {
     fireEvent.change(inputs[0], { target: { value: "Rakoto" } });
     fireEvent.change(inputs[1], { target: { value: "Rasoa" } });
 
-    const fonctionInputs = screen.getAllByPlaceholderText("Ex: Chef de service IT");
+    const fonctionInputs = screen.getAllByPlaceholderText("Ex: Responsable informatique");
     fireEvent.change(fonctionInputs[0], { target: { value: "Chef IT" } });
     fireEvent.change(fonctionInputs[1], { target: { value: "Assistant IT" } });
 
@@ -476,7 +476,7 @@ describe("RemiseDetenteurDemandeur", () => {
     fireEvent.change(inputs[0], { target: { value: "Rakoto" } });
     fireEvent.change(inputs[1], { target: { value: "Rasoa" } });
 
-    const fonctionInputs = screen.getAllByPlaceholderText("Ex: Chef de service IT");
+    const fonctionInputs = screen.getAllByPlaceholderText("Ex: Responsable informatique");
     fireEvent.change(fonctionInputs[0], { target: { value: "Chef IT" } });
     fireEvent.change(fonctionInputs[1], { target: { value: "Assistant IT" } });
 
@@ -541,7 +541,7 @@ describe("RemiseDetenteurDemandeur", () => {
     fireEvent.change(inputs[0], { target: { value: "Rakoto" } });
     fireEvent.change(inputs[1], { target: { value: "Rasoa" } });
 
-    const fonctionInputs = screen.getAllByPlaceholderText("Ex: Chef de service IT");
+    const fonctionInputs = screen.getAllByPlaceholderText("Ex: Responsable informatique");
     fireEvent.change(fonctionInputs[0], { target: { value: "Chef IT" } });
     fireEvent.change(fonctionInputs[1], { target: { value: "Assistant IT" } });
 

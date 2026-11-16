@@ -6,7 +6,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { NotificationBell } from "./NotificationBell";
-import { pushNotification } from "../lib/notifications";
+import {
+  pushNotification,
+  pushRealtimeNotification,
+} from "../lib/notifications";
 import type { EntreeRecord } from "../lib/movements";
 import type { User } from "../App";
 
@@ -53,6 +56,32 @@ describe("Cloche — notification de transfert", () => {
     fireEvent.click(ligne);
 
     expect(ouvrirTransferts).toHaveBeenCalledTimes(1);
+  });
+
+  it("T3 : un clic transmet le transfert visé pour ouvrir sa fiche", async () => {
+    pushRealtimeNotification(
+      "transfert",
+      "Transfert TRF-2026-006 — Onduleur APC 1500VA (1 unité(s)) attend votre validation (2/3).",
+      new Date().toISOString(),
+      "transfert-TRF-2026-006-depositaire-2",
+      "depositaire",
+      undefined,
+      undefined,
+      undefined,
+      { documentId: "doc-006", reference: "TRF-2026-006" }
+    );
+    const ouvrirTransferts = vi.fn();
+
+    render(<NotificationBell user={depositaire} onOpenTransfert={ouvrirTransferts} />);
+    fireEvent.click(screen.getByTitle("Mes notifications"));
+
+    const ligne = await screen.findByText(/TRF-2026-006 — Onduleur APC/);
+    fireEvent.click(ligne);
+
+    expect(ouvrirTransferts).toHaveBeenCalledWith({
+      documentId: "doc-006",
+      reference: "TRF-2026-006",
+    });
   });
 
   it("T2 : la notification cliquée disparaît de la liste", async () => {

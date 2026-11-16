@@ -113,7 +113,11 @@ export function TransfertDetailModal({
           `Transfert ${maj.reference} — ${maj.materiel} (${maj.quantite} unité(s)) attend votre validation (${posees}/${total}).`,
           new Date().toISOString(),
           `transfert-${maj.reference}-${prochainRole}-${posees}`,
-          prochainRole
+          prochainRole,
+          undefined,
+          undefined,
+          undefined,
+          { documentId: maj.id, reference: maj.reference }
         );
       } else {
         // Transfert validé (3/3) : le créateur (demandeur) est informé.
@@ -122,7 +126,11 @@ export function TransfertDetailModal({
           `Transfert ${maj.reference} validé (${total}/${total}) — ${user?.name || "—"} a signé.`,
           new Date().toISOString(),
           `validated-${maj.reference}`,
-          "demandeur"
+          "demandeur",
+          undefined,
+          undefined,
+          undefined,
+          { documentId: maj.id, reference: maj.reference }
         );
         toast.info("Transfert validé", {
           description: `Le transfert ${maj.reference} est validé (${total}/${total}).`,

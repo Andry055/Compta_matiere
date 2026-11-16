@@ -44,8 +44,8 @@ import {
 afterEach(cleanup);
 
 /** Les onglets Radix s'activent au pointer down (pas au seul `click`). */
-function ouvrirOngletSorties() {
-  const declencheur = screen.getByRole("tab", { name: /Sorties/ });
+function ouvrirOnglet(nom: RegExp) {
+  const declencheur = screen.getByRole("tab", { name: nom });
   fireEvent.mouseDown(declencheur, { button: 0 });
   fireEvent.click(declencheur);
 }
@@ -111,10 +111,16 @@ beforeEach(() => {
 });
 
 describe("Mini-journal : lignes Sorties reliées à leur détail", () => {
-  it("ouvre le détail de l'ordre de sortie depuis la ligne", async () => {
-    render(<MiniJournalDirection user={user} />);
+  it("ouvre le détail de l'ordre de sortie depuis la ligne (rôle habilité)", async () => {
+    // Le Demandeur ne voit plus les sorties de stock : la liste des sorties
+    // reste celle des rôles habilités (dépositaire, magasinier, logistique…).
+    render(
+      <MiniJournalDirection
+        user={{ ...user, role: "magasinier", department: "DAF - Service Comptabilité Matière" }}
+      />
+    );
     await screen.findByRole("tab", { name: /Sorties/ });
-    ouvrirOngletSorties();
+    ouvrirOnglet(/Sorties/);
 
     const ligne = (await screen.findByText("SOR-2026-006")).closest("tr")!;
     fireEvent.click(ligne.querySelector('button[title="Voir détails"]')!);
@@ -124,8 +130,8 @@ describe("Mini-journal : lignes Sorties reliées à leur détail", () => {
 
   it("ouvre le détail du transfert pour une ligne issue d'un transfert", async () => {
     render(<MiniJournalDirection user={user} />);
-    await screen.findByRole("tab", { name: /Sorties/ });
-    ouvrirOngletSorties();
+    await screen.findByRole("tab", { name: /Sortants/ });
+    ouvrirOnglet(/Sortants/);
 
     const ligne = (await screen.findByText("TRF-2026-004")).closest("tr")!;
     fireEvent.click(ligne.querySelector('button[title="Voir détails"]')!);

@@ -35,7 +35,6 @@ import {
   Search,
   Filter,
   Eye,
-  FileText,
   Package,
   TrendingUp,
   AlertTriangle,
@@ -60,6 +59,7 @@ import {
   type JournalLigne,
 } from "../lib/journal-registre";
 import {
+  exporterJournalDepuisServeur,
   fetchEntreeParId,
   fetchEntrees,
   fetchEntreesDetail,
@@ -67,10 +67,6 @@ import {
   fetchMaterialsOrThrow,
   type EchecApi,
 } from "../lib/api";
-import {
-  genererExcelJournal,
-  genererPdfJournal,
-} from "../lib/journalDocuments";
 import {
   construireOrdreEntree,
   genererPdfOrdreEntree,
@@ -101,8 +97,6 @@ type EntreeEnCour = {
     documents?: Array<{ nom: string; type: string }>;
     signatures?: {
       depositaire?: string;
-      chefService1?: string;
-      chefService2?: string;
     };
   };
 };
@@ -165,26 +159,11 @@ function etapeBloquante(enregistrement: EntreeEnCour["enregistrement"]): string 
   if (s === "brouillon") {
     return "Brouillon — non soumis au circuit de validation";
   }
-  if (s === "en_attente") {
+  if (s === "en_attente" || s === "verifiee") {
     if (!enregistrement.signatures?.depositaire) {
       return "En attente de signature du Dépositaire";
     }
-    if (!enregistrement.signatures?.chefService1) {
-      return "En attente de signature du Chef de service 1";
-    }
-    if (!enregistrement.signatures?.chefService2) {
-      return "En attente de signature du Chef de service 2";
-    }
     return "En attente de finalisation du circuit de validation";
-  }
-  if (s === "verifiee") {
-    if (!enregistrement.signatures?.chefService1) {
-      return "En attente de signature du Chef de service 1";
-    }
-    if (!enregistrement.signatures?.chefService2) {
-      return "En attente de signature du Chef de service 2";
-    }
-    return "En attente de la dernière signature du circuit de validation";
   }
   if (s === "rejetee") {
     return "Entrée rejetée — non comptabilisée";
@@ -246,7 +225,10 @@ export async function photoPourEntreeJournal(
  *  une sentinel, réinterprétée en `undefined` (« toutes les origines »). */
 const ORIGINE_TOUTES = "__toutes__";
 
-export function Journal() {
+export function Journal({ role }: { role?: string }) {
+  // Le profil « demandeur » n'a pas la permission Strapi d'exporter le registre
+  // (réponse 403) : on ne lui propose donc pas les boutons d'export.
+  const peutExporter = role !== "demandeur";
   // ---- État de chargement et d'erreur ----
   const [chargement, setChargement] = useState(true);
   const [rafraichissement, setRafraichissement] = useState(false);
@@ -361,14 +343,9 @@ export function Journal() {
             fournisseur: e.fournisseur,
             statutServeur: e.statutServeur ?? "",
             statutAffiche: e.statut,
-            signatureManquante:
-              e.signatures?.depositaire
-                ? e.signatures?.chefService1
-                  ? e.signatures?.chefService2
-                    ? undefined
-                    : "chefService2"
-                  : "chefService1"
-                : "depositaire",
+            signatureManquante: e.signatures?.depositaire
+              ? undefined
+              : "depositaire",
             documents: e.documents,
             signatures: e.signatures,
           },
@@ -439,6 +416,30 @@ export function Journal() {
     ordreTri: options.ordreTri,
   });
 
+  // ---------------------------------------------------------------------------
+  // Pagination du registre — 10 écritures par page
+  // ---------------------------------------------------------------------------
+  const TAILLE_PAGE = 10;
+  const [page, setPage] = useState(1);
+  const nombrePages = Math.max(1, Math.ceil(lignesTriees.length / TAILLE_PAGE));
+  const pageCourante = Math.min(page, nombrePages);
+  const premierIndice = (pageCourante - 1) * TAILLE_PAGE;
+  const lignesPage = lignesTriees.slice(
+    premierIndice,
+    premierIndice + TAILLE_PAGE
+  );
+
+  // Tout changement de filtre ou de recherche ramène à la première page.
+  useEffect(() => {
+    setPage(1);
+  }, [
+    searchTerm,
+    filtres.sens,
+    filtres.origine,
+    filtres.dateDebut,
+    filtres.dateFin,
+  ]);
+
   // Statistiques du registre COMPLET : les cartes de synthèse ne doivent pas
   // changer quand on filtre la liste affichée.
   const statsRegistre = statistiquesRegistre(registre);
@@ -464,41 +465,94 @@ export function Journal() {
     ).length ?? 0;
 
   // ---------------------------------------------------------------------------
-  // Exports PDF et Excel — portent sur les lignes AFFICHÉES (filtres et tri
-  // compris), pour que le document corresponde à ce que l'utilisateur voit.
+  // Exports PDF et Excel — générés par le SERVEUR à partir de la base
   // ---------------------------------------------------------------------------
-  const [exportEnCours, setExportEnCours] = useState<"excel" | null>(null);
+  const [exportEnCours, setExportEnCours] = useState<
+    "pdf" | "excel" | "apercu" | null
+  >(null);
 
-  const sousTitreExport = (): string => {
-    const morceaux = [`${lignesTriees.length} écriture(s)`];
-    if (filtres.dateDebut || filtres.dateFin) {
-      morceaux.push(
-        `période ${filtres.dateDebut || "…"} → ${filtres.dateFin || "…"}`
-      );
+  /** Filtres transmis au back : le fichier correspond à ce qui est affiché. */
+  const criteresExport = () => ({
+    q: searchTerm || undefined,
+    sens: filtres.sens && filtres.sens !== "tout" ? filtres.sens : undefined,
+    origine: filtres.origine,
+    dateDebut: filtres.dateDebut,
+    dateFin: filtres.dateFin,
+  });
+
+  const messageErreurExport = (erreur: unknown): string => {
+    const statut = (erreur as { response?: { status?: number } })?.response
+      ?.status;
+    if (statut === 401) {
+      return "Votre session est expirée. Reconnectez-vous pour exporter le registre.";
     }
-    if (filtres.sens && filtres.sens !== "tout") {
-      morceaux.push(`sens ${filtres.sens}`);
+    if (statut === 403) {
+      return "Votre profil n'a pas accès à l'export du journal comptable.";
     }
-    morceaux.push(`édité le ${new Date().toLocaleDateString("fr-FR")}`);
-    return morceaux.join(" — ");
+    return "Impossible de générer le fichier depuis le serveur. Réessayez dans un instant.";
   };
 
-  const exporterPDF = () => {
+  const nomFichier = (extension: "pdf" | "xlsx") =>
+    `journal-comptable-${new Date().toISOString().slice(0, 10)}.${extension}`;
+
+  const telechargerFichier = (blob: Blob, nom: string) => {
+    const url = URL.createObjectURL(blob);
+    const lien = document.createElement("a");
+    lien.href = url;
+    lien.download = nom;
+    document.body.appendChild(lien);
+    lien.click();
+    lien.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  };
+
+  const exporterPDF = async () => {
+    setExportEnCours("pdf");
     try {
-      genererPdfJournal(lignesTriees, { sousTitre: sousTitreExport() });
-      toast.success("PDF du registre exporté.");
-    } catch {
-      toast.error("Impossible de générer le PDF du registre.");
+      const blob = await exporterJournalDepuisServeur("pdf", criteresExport());
+      telechargerFichier(blob, nomFichier("pdf"));
+      toast.success("PDF du registre exporté (données de la base).");
+    } catch (erreur) {
+      toast.error(messageErreurExport(erreur));
+    } finally {
+      setExportEnCours(null);
     }
   };
 
   const exporterExcel = async () => {
     setExportEnCours("excel");
     try {
-      await genererExcelJournal(lignesTriees, { sousTitre: sousTitreExport() });
-      toast.success("Classeur Excel du registre exporté.");
-    } catch {
-      toast.error("Impossible de générer le classeur Excel du registre.");
+      const blob = await exporterJournalDepuisServeur(
+        "xlsx",
+        criteresExport()
+      );
+      telechargerFichier(blob, nomFichier("xlsx"));
+      toast.success("Classeur Excel exporté (données de la base).");
+    } catch (erreur) {
+      toast.error(messageErreurExport(erreur));
+    } finally {
+      setExportEnCours(null);
+    }
+  };
+
+  /** Aperçu : le PDF du serveur est ouvert dans un nouvel onglet. */
+  const voirPDF = async () => {
+    setExportEnCours("apercu");
+    const fenetre = window.open("", "_blank");
+    try {
+      const blob = await exporterJournalDepuisServeur("pdf", criteresExport());
+      const url = URL.createObjectURL(
+        new Blob([blob], { type: "application/pdf" })
+      );
+      if (fenetre) {
+        fenetre.location.href = url;
+      } else {
+        window.open(url, "_blank", "noopener,noreferrer");
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (erreur) {
+      if (fenetre) fenetre.close();
+      toast.error(messageErreurExport(erreur));
     } finally {
       setExportEnCours(null);
     }
@@ -510,71 +564,99 @@ export function Journal() {
 
   return (
     <div className="p-3 sm:p-6 space-y-4 sm:space-y-6">
-      {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+      {/* En-tête de page */}
+      <header className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0">
-          <p className="cm-eyebrow cm-eyebrow-accent mb-1.5">Comptabilité matière</p>
-          <h1 className="cm-title text-2xl sm:text-3xl mb-2">
+          <p className="cm-eyebrow cm-eyebrow-accent mb-2">Comptabilité matière</p>
+          <h1 className="cm-title text-3xl sm:text-4xl mb-2">
             Journal de Comptabilité Matière
           </h1>
-          <p className="cm-subtitle">
+          <p className="cm-subtitle max-w-3xl">
             Registre officiel des mouvements, alimenté par la base de données :
             entrées validées (3 signatures) et sorties comptabilisées.
           </p>
         </div>
-        <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
-          <span className="text-xs text-muted-foreground hidden sm:inline whitespace-nowrap">
-            {derniereSync
-              ? `Synchronisé à ${derniereSync.toLocaleTimeString("fr-FR", {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}`
-              : "Non synchronisé"}
-          </span>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void chargerRegistre({ silencieux: true })}
-            disabled={chargement || rafraichissement}
-            className="gap-1.5"
-          >
-            <RefreshCw
-              className={`h-3.5 w-3.5 ${
-                chargement || rafraichissement ? "animate-spin" : ""
-              }`}
-            />
-            Rafraîchir
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={exporterPDF}
-            disabled={chargement || lignesTriees.length === 0}
-            title="Exporter le registre affiché en PDF"
-            className="gap-1.5"
-          >
-            <FileText className="h-3.5 w-3.5" />
-            Export PDF
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void exporterExcel()}
-            disabled={
-              chargement || exportEnCours === "excel" || lignesTriees.length === 0
-            }
-            title="Exporter le registre affiché en classeur Excel (.xlsx)"
-            className="gap-1.5"
-          >
-            <FileSpreadsheet
-              className={`h-3.5 w-3.5 ${
-                exportEnCours === "excel" ? "animate-pulse" : ""
-              }`}
-            />
-            Export Excel
-          </Button>
+        <div className="flex flex-col items-start gap-2 lg:items-end lg:pt-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="cm-jrn-sync">
+              {derniereSync
+                ? `Synchronisé à ${derniereSync.toLocaleTimeString("fr-FR", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}`
+                : "Non synchronisé"}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void chargerRegistre({ silencieux: true })}
+              disabled={chargement || rafraichissement}
+              className="gap-1.5"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${
+                  chargement || rafraichissement ? "animate-spin" : ""
+                }`}
+                aria-hidden
+              />
+              Rafraîchir
+            </Button>
+          </div>
+          {peutExporter && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void voirPDF()}
+                disabled={chargement || lignesTriees.length === 0}
+                title="Ouvrir le PDF du registre dans un nouvel onglet"
+                className="gap-1.5"
+              >
+                <Eye className="h-3.5 w-3.5" aria-hidden />
+                Voir PDF
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void exporterPDF()}
+                disabled={
+                  chargement || exportEnCours === "pdf" || lignesTriees.length === 0
+                }
+                title="Télécharger le registre affiché en PDF (généré par le serveur)"
+                className="gap-1.5"
+              >
+                <FileDown
+                  className={`h-3.5 w-3.5 ${
+                    exportEnCours === "pdf" ? "animate-pulse" : ""
+                  }`}
+                  aria-hidden
+                />
+                Export PDF
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void exporterExcel()}
+                disabled={
+                  chargement ||
+                  exportEnCours === "excel" ||
+                  lignesTriees.length === 0
+                }
+                title="Télécharger le registre affiché en classeur Excel (.xlsx, généré par le serveur)"
+                className="gap-1.5"
+              >
+                <FileSpreadsheet
+                  className={`h-3.5 w-3.5 ${
+                    exportEnCours === "excel" ? "animate-pulse" : ""
+                  }`}
+                  aria-hidden
+                />
+                Export Excel
+              </Button>
+            </div>
+          )}
         </div>
-      </div>
+      </header>
 
       {/* État de chargement */}
       {chargement && (
@@ -615,14 +697,14 @@ export function Journal() {
               label: "Total Entrées",
               value: NOMBRE_FR.format(nombreEntrees),
               icon: BookOpen,
-              accent: "oklch(0.62 0.19 258)",
+              accent: "var(--cm-accent)",
               foot: "Écritures validées",
             },
             {
               label: "Total Sorties",
               value: NOMBRE_FR.format(nombreSorties),
               icon: ArrowUpFromLine,
-              accent: "oklch(0.6 0.22 300)",
+              accent: "var(--cm-danger)",
               foot: "Validées logistique",
             },
             {
@@ -630,21 +712,21 @@ export function Journal() {
               value: formatArCompact(statsRegistre.totalValeurEntrees),
               title: formatAr(statsRegistre.totalValeurEntrees),
               icon: Euro,
-              accent: "oklch(0.68 0.17 150)",
+              accent: "var(--cm-success)",
               foot: "Entrées validées",
             },
             {
               label: "Écritures",
               value: NOMBRE_FR.format(registre.length),
               icon: TrendingUp,
-              accent: "oklch(0.66 0.15 210)",
+              accent: "var(--cm-accent-soft)",
               foot: "Lignes au registre",
             },
             {
               label: "En cours",
               value: NOMBRE_FR.format(entreesEnCour.length),
               icon: AlertTriangle,
-              accent: "oklch(0.7 0.19 45)",
+              accent: "var(--cm-accent-2)",
               foot: "Non comptabilisées",
             },
           ].map((carte) => {
@@ -707,198 +789,262 @@ export function Journal() {
 
         {/* ---- Onglet Registre officiel ---- */}
         <TabsContent value="registre" className="mt-4">
-          {/* Contrôles de recherche et filtres */}
-          <Card>
+          <Card className="cm-panel">
             <CardHeader>
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-base">Recherche et filtres</CardTitle>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <CardTitle className="text-lg flex items-center gap-2">
+                    <BookOpen className="h-5 w-5 text-primary" aria-hidden />
+                    Registre officiel
+                  </CardTitle>
+                  <CardDescription>
+                    Écritures validées et sorties comptabilisées (3ᵉ signature du
+                    chef logistique), triées par date de validation (la plus
+                    récente en premier).
+                  </CardDescription>
+                </div>
                 <div className="flex items-center gap-2">
                   <Button
-                    variant="outline"
+                    variant={showFilters ? "default" : "outline"}
                     size="sm"
                     onClick={() => setShowFilters(!showFilters)}
-                    className={showFilters ? "bg-primary text-primary-foreground" : ""}
+                    aria-expanded={showFilters}
+                    aria-controls="journal-filtres-avances"
                   >
-                    <Filter className="h-4 w-4 mr-2" />
+                    <Filter className="h-4 w-4 mr-2" aria-hidden />
                     Filtres
                   </Button>
-                  <div className="flex items-center border border-border rounded-lg p-1">
+                  <div
+                    className="flex items-center gap-1 rounded-lg border border-border p-1"
+                    role="group"
+                    aria-label="Mode d'affichage du registre"
+                  >
                     <button
+                      type="button"
                       onClick={() => setViewMode("table")}
+                      aria-pressed={viewMode === "table"}
+                      aria-label="Afficher le registre en tableau"
+                      title="Affichage en tableau"
                       className={`p-2 rounded transition-colors ${
                         viewMode === "table"
                           ? "bg-primary text-primary-foreground"
                           : "hover:bg-muted"
                       }`}
                     >
-                      <List className="h-4 w-4" />
+                      <List className="h-4 w-4" aria-hidden />
                     </button>
                     <button
+                      type="button"
                       onClick={() => setViewMode("grid")}
+                      aria-pressed={viewMode === "grid"}
+                      aria-label="Afficher le registre en cartes"
+                      title="Affichage en cartes"
                       className={`p-2 rounded transition-colors ${
                         viewMode === "grid"
                           ? "bg-primary text-primary-foreground"
                           : "hover:bg-muted"
                       }`}
                     >
-                      <Grid3X3 className="h-4 w-4" />
+                      <Grid3X3 className="h-4 w-4" aria-hidden />
                     </button>
                   </div>
                 </div>
               </div>
             </CardHeader>
-            <CardContent>
-              <div className="space-y-4">
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <CardContent className="space-y-4">
+              {/* Filtre par sens + recherche */}
+              <div className="cm-jrn-toolbar">
+                <div
+                  className="cm-jrn-pills"
+                  role="group"
+                  aria-label="Filtrer les écritures par sens"
+                >
+                  {(
+                    [
+                      { key: "tout", label: "Toutes" },
+                      { key: "Entrée", label: "Entrées" },
+                      { key: "Sortie", label: "Sorties" },
+                    ] as const
+                  ).map((pastille) => {
+                    const actif = (filtres.sens ?? "tout") === pastille.key;
+                    return (
+                      <button
+                        key={pastille.key}
+                        type="button"
+                        aria-pressed={actif}
+                        onClick={() => {
+                          setFiltres((prev) => ({
+                            ...prev,
+                            sens: pastille.key === "tout" ? undefined : pastille.key,
+                          }));
+                        }}
+                        className="cm-jrn-pill"
+                      >
+                        {pastille.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="cm-jrn-search">
+                  <Search
+                    className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground"
+                    aria-hidden
+                  />
                   <Input
-                    placeholder="Rechercher par numéro d'ordre, désignation, pièce justificative…"
+                    aria-label="Rechercher une écriture"
+                    placeholder="Rechercher une écriture…"
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
                     className="pl-10"
                   />
                 </div>
-
-                {showFilters && (
-                  <div className="grid grid-cols-1 md:grid-cols-4 gap-4 p-4 bg-muted/20 rounded-lg">
-                    <div>
-                      <label className="text-sm font-medium mb-2 block">
-                        Date début
-                      </label>
-                      <Input
-                        type="date"
-                        value={filtres.dateDebut || ""}
-                        onChange={(e) =>
-                          setFiltres((prev) => ({
-                            ...prev,
-                            dateDebut: e.target.value || undefined,
-                          }))
-                        }
-                      />
-                    </div>
-                    <div>
-                      <label className="text-sm font-medium mb-2 block">
-                        Date fin
-                      </label>
-                      <Input
-                        type="date"
-                        value={filtres.dateFin || ""}
-                        onChange={(e) =>
-                          setFiltres((prev) => ({
-                            ...prev,
-                            dateFin: e.target.value || undefined,
-                          }))
-                        }
-                      />
-                    </div>
-                    <div>
-                      <label className="text-sm font-medium mb-2 block">
-                        Origine
-                      </label>
-                      <Select
-                        value={filtres.origine || ORIGINE_TOUTES}
-                        onValueChange={(value) =>
-                          setFiltres((prev) => ({
-                            ...prev,
-                            origine: value === ORIGINE_TOUTES ? undefined : value,
-                          }))
-                        }
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Toutes" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value={ORIGINE_TOUTES}>Toutes</SelectItem>
-                          <SelectItem value="fournisseur">Fournisseur</SelectItem>
-                          <SelectItem value="donation">Donation</SelectItem>
-                          <SelectItem value="retour">Retour</SelectItem>
-                          <SelectItem value="transfert">Transfert</SelectItem>
-                          <SelectItem value="entreprise">Entreprise</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div>
-                      <label className="text-sm font-medium mb-2 block">
-                        Sens
-                      </label>
-                      <Select
-                        value={filtres.sens || "tout"}
-                        onValueChange={(value) =>
-                          setFiltres((prev) => ({
-                            ...prev,
-                            sens: value as "Entrée" | "Sortie" | "tout",
-                          }))
-                        }
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Tous" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="tout">Toutes</SelectItem>
-                          <SelectItem value="Entrée">Entrées</SelectItem>
-                          <SelectItem value="Sortie">Sorties</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </div>
-                )}
-
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 border-t border-border pt-3 text-xs text-muted-foreground">
-                  <span>
-                    {lignesTriees.length} ligne(s) affichée(s) sur {registre.length}
-                  </span>
-                  <span>
-                    Valeur filtrée :{" "}
-                    <span className="font-semibold text-foreground">
-                      {formatAr(lignesTriees.reduce((s, l) => s + l.montant, 0))}
-                    </span>
-                  </span>
-                </div>
               </div>
-            </CardContent>
-          </Card>
 
-          {/* Contenu du registre */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-lg flex items-center gap-2">
-                <BookOpen className="h-5 w-5" />
-                Registre officiel
-              </CardTitle>
-              <CardDescription>
-                Écritures validées et sorties comptabilisées (3ᵉ signature du
-                chef logistique), triées par date de validation (la plus
-                récente en premier).
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
+              {showFilters && (
+                <div id="journal-filtres-avances" className="cm-jrn-filterbox">
+                  <div>
+                    <label
+                      className="text-sm font-medium mb-2 block"
+                      htmlFor="journal-date-debut"
+                    >
+                      Date début
+                    </label>
+                    <Input
+                      id="journal-date-debut"
+                      type="date"
+                      value={filtres.dateDebut || ""}
+                      onChange={(e) =>
+                        setFiltres((prev) => ({
+                          ...prev,
+                          dateDebut: e.target.value || undefined,
+                        }))
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label
+                      className="text-sm font-medium mb-2 block"
+                      htmlFor="journal-date-fin"
+                    >
+                      Date fin
+                    </label>
+                    <Input
+                      id="journal-date-fin"
+                      type="date"
+                      value={filtres.dateFin || ""}
+                      onChange={(e) =>
+                        setFiltres((prev) => ({
+                          ...prev,
+                          dateFin: e.target.value || undefined,
+                        }))
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label className="text-sm font-medium mb-2 block" id="journal-origine-label">
+                      Origine
+                    </label>
+                    <Select
+                      value={filtres.origine || ORIGINE_TOUTES}
+                      onValueChange={(value) =>
+                        setFiltres((prev) => ({
+                          ...prev,
+                          origine: value === ORIGINE_TOUTES ? undefined : value,
+                        }))
+                      }
+                    >
+                      <SelectTrigger aria-labelledby="journal-origine-label">
+                        <SelectValue placeholder="Toutes" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={ORIGINE_TOUTES}>Toutes</SelectItem>
+                        <SelectItem value="fournisseur">Fournisseur</SelectItem>
+                        <SelectItem value="donation">Donation</SelectItem>
+                        <SelectItem value="retour">Retour</SelectItem>
+                        <SelectItem value="transfert">Transfert</SelectItem>
+                        <SelectItem value="entreprise">Entreprise</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div>
+                    <label className="text-sm font-medium mb-2 block" id="journal-sens-label">
+                      Sens
+                    </label>
+                    <Select
+                      value={filtres.sens || "tout"}
+                      onValueChange={(value) =>
+                        setFiltres((prev) => ({
+                          ...prev,
+                          sens: value as "Entrée" | "Sortie" | "tout",
+                        }))
+                      }
+                    >
+                      <SelectTrigger aria-labelledby="journal-sens-label">
+                        <SelectValue placeholder="Tous" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="tout">Toutes</SelectItem>
+                        <SelectItem value="Entrée">Entrées</SelectItem>
+                        <SelectItem value="Sortie">Sorties</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+              )}
+
               {lignesTriees.length === 0 ? (
-                <div className="text-center py-8 text-muted-foreground">
-                  <BookOpen className="h-12 w-12 mx-auto mb-4 opacity-50" />
+                <div className="text-center py-10 text-muted-foreground">
+                  <BookOpen className="h-12 w-12 mx-auto mb-4 opacity-40" aria-hidden />
                   <p>
                     {registre.length === 0
                       ? "Aucune écriture validée"
                       : "Aucune écriture ne correspond aux critères sélectionnés"}
                   </p>
-                  <p className="text-sm">
+                  <p className="text-sm mt-1">
                     {registre.length === 0
                       ? "Les écritures apparaissent dans le registre dès qu'elles sont validées par les 3 signatures."
                       : "Ajustez vos critères de recherche."}
                   </p>
                 </div>
               ) : viewMode === "table" ? (
-                <div className="space-y-4">
-                  {lignesTriees.map((ligne) => (
-                    <LigneRegistreTable
-                      key={ligne.id}
-                      ligne={ligne}
-                      onViewDetails={handleViewDetails}
-                    />
-                  ))}
+                <div className="cm-jrn-scroll">
+                  <table className="cm-jrn-table">
+                    <caption className="sr-only">
+                      Registre officiel — écritures validées et sorties
+                      comptabilisées
+                    </caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">N° écriture</th>
+                        <th scope="col">Désignation</th>
+                        <th scope="col">Type</th>
+                        <th scope="col">Pièce jointe</th>
+                        <th scope="col">Validation</th>
+                        <th scope="col" className="cm-jrn-th-right">
+                          Quantité
+                        </th>
+                        <th scope="col" className="cm-jrn-th-right">
+                          Montant
+                        </th>
+                        <th scope="col" className="cm-jrn-th-right">
+                          Actions
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {lignesPage.map((ligne) => (
+                        <LigneRegistreTable
+                          key={ligne.id}
+                          ligne={ligne}
+                          onViewDetails={handleViewDetails}
+                        />
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {lignesTriees.map((ligne) => (
+                  {lignesPage.map((ligne) => (
                     <LigneRegistreGrid
                       key={ligne.id}
                       ligne={ligne}
@@ -907,6 +1053,58 @@ export function Journal() {
                   ))}
                 </div>
               )}
+
+              <div className="cm-jrn-footer">
+                <span>
+                  {lignesTriees.length === 0
+                    ? "Aucune écriture affichée"
+                    : `Écritures ${premierIndice + 1} à ${
+                        premierIndice + lignesPage.length
+                      } sur ${lignesTriees.length} — 10 par page`}
+                </span>
+                <div className="flex flex-wrap items-center gap-3">
+                  <span>
+                    Valeur filtrée :{" "}
+                    <strong>
+                      {formatAr(lignesTriees.reduce((s, l) => s + l.montant, 0))}
+                    </strong>
+                  </span>
+                  {nombrePages > 1 && (
+                    <nav
+                      className="cm-jrn-pager"
+                      aria-label="Pagination du registre"
+                    >
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          setPage((precedente) => Math.max(1, precedente - 1))
+                        }
+                        disabled={pageCourante === 1}
+                        aria-label="Page précédente du registre"
+                      >
+                        Précédent
+                      </Button>
+                      <span className="cm-jrn-pager-label">
+                        Page <strong>{pageCourante}</strong> sur {nombrePages}
+                      </span>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          setPage((precedente) =>
+                            Math.min(nombrePages, precedente + 1)
+                          )
+                        }
+                        disabled={pageCourante === nombrePages}
+                        aria-label="Page suivante du registre"
+                      >
+                        Suivant
+                      </Button>
+                    </nav>
+                  )}
+                </div>
+              </div>
             </CardContent>
           </Card>
         </TabsContent>
@@ -1204,9 +1402,11 @@ async function exporterOrdreEntreePdf(sourceId: string): Promise<void> {
 function BoutonOrdreEntreePdf({
   ligne,
   pleineLargeur = false,
+  compact = false,
 }: {
   ligne: JournalLigne;
   pleineLargeur?: boolean;
+  compact?: boolean;
 }) {
   if (ligne.sens !== "Entrée" || !ligne.sourceId) return null;
   return (
@@ -1214,11 +1414,20 @@ function BoutonOrdreEntreePdf({
       variant="outline"
       size="sm"
       onClick={() => void exporterOrdreEntreePdf(ligne.sourceId)}
-      className={pleineLargeur ? "w-full gap-1.5" : "gap-1.5"}
+      className={
+        pleineLargeur
+          ? "w-full gap-1.5"
+          : compact
+            ? "cm-jrn-btn gap-1.5"
+            : "gap-1.5"
+      }
       title="Télécharger l'Ordre d'entrée de cette écriture en PDF"
+      aria-label={
+        compact ? "Télécharger l'Ordre d'entrée en PDF" : undefined
+      }
     >
-      <FileDown className="h-3.5 w-3.5" />
-      Ordre d'entrée PDF
+      <FileDown className="h-3.5 w-3.5" aria-hidden />
+      {compact ? null : "Ordre d'entrée PDF"}
     </Button>
   );
 }
@@ -1230,121 +1439,76 @@ function LigneRegistreTable({
   ligne: JournalLigne;
   onViewDetails: (ligne: JournalLigne) => void;
 }) {
+  const estEntree = ligne.sens === "Entrée";
   return (
-    <div
-      className={`rounded-lg border border-border border-l-4 p-4 transition-colors hover:bg-muted/20 ${
-        ligne.sens === "Entrée"
-          ? "border-l-green-500/70"
-          : "border-l-red-500/70"
-      }`}
-    >
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex-1 space-y-3">
-          {/* En-tête */}
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-            <div className="flex items-center gap-3">
-              <Badge variant="outline" className="font-mono">
-                {ligne.numeroOrdre}
-              </Badge>
-              <h3 className="font-medium">{ligne.designation}</h3>
-            </div>
-            <div className="flex gap-2">
-              <Badge
-                variant="secondary"
-                className={
-                  ligne.sens === "Entrée"
-                    ? "bg-green-50 text-green-700 border-green-200 dark:bg-green-900/20 dark:text-green-300 dark:border-green-800"
-                    : "bg-red-50 text-red-700 border-red-200 dark:bg-red-900/20 dark:text-red-300 dark:border-red-800"
-                }
-              >
-                {ligne.sens}
-              </Badge>
-              <Badge variant="secondary">{ligne.origine}</Badge>
-            </div>
-          </div>
-
-          {/* Détails comptables */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-sm">
-            <div className="flex items-center gap-2">
-              <Hash className="h-4 w-4 text-muted-foreground" />
-              <span className="text-muted-foreground">Nomenclature :</span>
-              <span className="font-mono">
-                {ligne.numeroNomenclature || "—"}
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <FileText className="h-4 w-4 text-muted-foreground" />
-              <span className="text-muted-foreground">P.J. :</span>
-              <span className="font-mono">
-                {ligne.pieceJustificative ?? (
-                  <span className="text-slate-400">(sans)</span>
-                )}
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <Calendar className="h-4 w-4 text-muted-foreground" />
-              <span className="text-muted-foreground">Validation :</span>
-              <span>
-                {new Date(ligne.dateValidation).toLocaleDateString("fr-FR")}
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <Building className="h-4 w-4 text-muted-foreground" />
-              <span className="text-muted-foreground">Fournisseur :</span>
-              <span className="truncate">{ligne.fournisseur}</span>
-            </div>
-          </div>
-
-          {/* Quantité / Valeur */}
-          <div className="flex flex-col sm:flex-row sm:items-center gap-4 bg-muted/20 p-3 rounded-lg">
-            <div className="flex items-center gap-4">
-              <div className="text-sm">
-                <span className="text-muted-foreground">Quantité :</span>
-                <span className="ml-2 font-medium">
-                  {ligne.quantite} unité(s)
-                </span>
-              </div>
-              <div className="text-sm">
-                <span className="text-muted-foreground">P.U. :</span>
-                <span className="ml-2 font-medium">
-                  {formatAr(ligne.prixUnitaire)}
-                </span>
-              </div>
-              <div className="text-sm">
-                <span className="text-muted-foreground">Montant :</span>
-                <span className="ml-2 font-semibold text-primary">
-                  {formatAr(ligne.montant)}
-                </span>
-              </div>
-            </div>
-          </div>
+    <tr>
+      <td>
+        <span className="cm-jrn-code">{ligne.numeroOrdre}</span>
+        <span className="cm-jrn-sub">
+          {ligne.numeroNomenclature || "Sans nomenclature"}
+        </span>
+      </td>
+      <td>
+        <span className="cm-jrn-desc" title={ligne.designation}>
+          {ligne.designation}
+        </span>
+        <span className="cm-jrn-sub" title={ligne.fournisseur}>
+          P.U. {formatAr(ligne.prixUnitaire)} · {ligne.fournisseur}
+        </span>
+      </td>
+      <td>
+        <div className="cm-jrn-tags">
+          <span
+            className={`cm-jrn-tag ${
+              estEntree ? "cm-jrn-tag-entree" : "cm-jrn-tag-sortie"
+            }`}
+          >
+            {ligne.sens}
+          </span>
+          <span className="cm-jrn-tag cm-jrn-tag-neutral">{ligne.origine}</span>
         </div>
-
-        {/* Consultation seule : les écritures validées ne se modifient pas. */}
-        <div className="flex flex-wrap gap-2">
+      </td>
+      <td>
+        {ligne.pieceJustificative ? (
+          <span className="cm-jrn-code">{ligne.pieceJustificative}</span>
+        ) : (
+          <span className="cm-jrn-sub">—</span>
+        )}
+      </td>
+      <td className="cm-jrn-num">
+        {new Date(ligne.dateValidation).toLocaleDateString("fr-FR")}
+      </td>
+      <td className="cm-jrn-right">
+        <span className="cm-jrn-num">{ligne.quantite}</span>
+        <span className="cm-jrn-sub">unité(s)</span>
+      </td>
+      <td className="cm-jrn-amount">{formatAr(ligne.montant)}</td>
+      <td>
+        <div className="cm-jrn-actions">
           <Button
             variant="outline"
             size="sm"
             onClick={() => onViewDetails(ligne)}
-            className="gap-1.5"
+            className="cm-jrn-btn gap-1.5"
           >
-            <Eye className="h-3.5 w-3.5" />
+            <Eye className="h-3.5 w-3.5" aria-hidden />
             Détails
           </Button>
-          <BoutonOrdreEntreePdf ligne={ligne} />
+          <BoutonOrdreEntreePdf ligne={ligne} compact />
+          {/* Consultation seule : une écriture validée est figée. */}
           <Button
             variant="outline"
             size="sm"
             disabled
             title="Cette écriture est figée ; elle ne peut pas être modifiée"
-            className="opacity-50 cursor-not-allowed gap-1.5"
+            className="cm-jrn-btn opacity-50 cursor-not-allowed gap-1.5"
           >
-            <Edit className="h-3.5 w-3.5" />
+            <Edit className="h-3.5 w-3.5" aria-hidden />
             Modifier
           </Button>
         </div>
-      </div>
-    </div>
+      </td>
+    </tr>
   );
 }
 
@@ -1363,16 +1527,16 @@ function LigneRegistreGrid({
             <Badge variant="outline" className="font-mono">
               {ligne.numeroOrdre}
             </Badge>
-            <Badge
-              variant="secondary"
-              className={
-                ligne.sens === "Entrée"
-                  ? "bg-green-50 text-green-700 border-green-200 dark:bg-green-900/20 dark:text-green-300 dark:border-green-800"
-                  : "bg-red-50 text-red-700 border-red-200 dark:bg-red-900/20 dark:text-red-300 dark:border-red-800"
-              }
+            <span
+              className={`cm-jrn-tag ${
+                ligne.sens === "Entrée" ? "cm-jrn-tag-entree" : "cm-jrn-tag-sortie"
+              }`}
             >
               {ligne.sens}
-            </Badge>
+            </span>
+            <span className="cm-jrn-tag cm-jrn-tag-neutral">
+              {ligne.origine}
+            </span>
           </div>
         </div>
 
@@ -1403,11 +1567,9 @@ function LigneRegistreGrid({
               {ligne.quantite} unité(s)
             </span>
           </div>
-          <div className="flex justify-between text-sm">
+          <div className="flex items-center justify-between text-sm">
             <span className="text-muted-foreground">Montant :</span>
-            <span className="font-semibold text-primary">
-              {formatAr(ligne.montant)}
-            </span>
+            <span className="cm-jrn-amount">{formatAr(ligne.montant)}</span>
           </div>
         </div>
 

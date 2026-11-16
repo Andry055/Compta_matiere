@@ -21,6 +21,7 @@
 const { createCoreController } = require('@strapi/strapi').factories;
 const { assertCanReadRapports } = require('../../../utils/rapportsGuard');
 const calculs = require('../services/redition-calculs');
+const journalExport = require('../services/journal-export');
 
 const ENTREE_LIGNE_UID = 'api::entree-ligne.entree-ligne';
 const SORTIE_LIGNE_UID = 'api::sortie-ligne.sortie-ligne';
@@ -109,7 +110,180 @@ async function chargerFicheMateriel(strapi, documentId) {
   }
 }
 
+
+// ---------------------------------------------------------------------------
+// Export officiel du Journal comptable (PDF / Excel)
+// ---------------------------------------------------------------------------
+//
+// Le fichier est produit par le serveur à partir de la BASE (entrées validées
+// et sorties comptabilisées), jamais à partir d'une copie du navigateur.
+
+/** Rôles autorisés à exporter le registre (les profils qui consultent le
+ *  journal dans l'espace Personnel). Le profil « demandeur » est refusé. */
+const ROLES_JOURNAL = [
+  'depositaire',
+  'comptable',
+  'logistique',
+  'magasinier',
+  'admin',
+  'authenticated',
+];
+
+async function assertPeutExporterJournal(strapi, ctx) {
+  const user = ctx.state && ctx.state.user ? ctx.state.user : null;
+  if (!user || !user.id) {
+    ctx.status = 401;
+    ctx.body = {
+      error: {
+        status: 401,
+        name: 'UnauthorizedError',
+        message: 'Connexion requise pour exporter le journal comptable.',
+      },
+    };
+    return ctx.body;
+  }
+
+  let code = '';
+  try {
+    const u = await strapi.db
+      .query('plugin::users-permissions.user')
+      .findOne({ where: { id: user.id }, populate: ['role'] });
+    code = ((u && u.role && (u.role.type || u.role.code)) || '')
+      .toString()
+      .toLowerCase();
+  } catch (e) {
+    code = '';
+  }
+
+  if (!code || ROLES_JOURNAL.includes(code)) return undefined;
+
+  ctx.status = 403;
+  ctx.body = {
+    error: {
+      status: 403,
+      name: 'ForbiddenError',
+      message:
+        "Votre profil n'a pas accès au journal comptable. Contactez un responsable.",
+    },
+  };
+  return ctx.body;
+}
+
+/** Critères de filtrage acceptés par l'écran Journal. */
+function lireCriteresJournal(ctx) {
+  const q = typeof ctx.query.q === 'string' ? ctx.query.q.slice(0, 120) : '';
+  const sensBrut = typeof ctx.query.sens === 'string' ? ctx.query.sens : '';
+  const sens = ['Entrée', 'Sortie'].includes(sensBrut) ? sensBrut : '';
+  const origine =
+    typeof ctx.query.origine === 'string' ? ctx.query.origine.slice(0, 40) : '';
+  const dateDebut =
+    typeof ctx.query.dateDebut === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(ctx.query.dateDebut)
+      ? ctx.query.dateDebut
+      : '';
+  const dateFin =
+    typeof ctx.query.dateFin === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(ctx.query.dateFin)
+      ? ctx.query.dateFin
+      : '';
+  return { q, sens, origine, dateDebut, dateFin };
+}
+
+/** Lit le registre depuis la base et applique les filtres de l'écran. */
+async function chargerRegistreJournal(strapi, criteres) {
+  const entrees = await strapi.db.query('api::entree.entree').findMany({
+    where: { statut: { $in: journalExport.STATUTS_ENTREE } },
+    populate: ['lignes', 'fournisseur'],
+    limit: -1,
+  });
+  const sorties = await strapi.db.query('api::sortie.sortie').findMany({
+    where: { statut: { $in: journalExport.STATUTS_SORTIE } },
+    populate: ['lignes', 'lignes.materiel', 'demande', 'demande.demandeur'],
+    limit: -1,
+  });
+
+  const registre = journalExport.construireRegistre({ entrees, sorties });
+  return journalExport.filtrerLignes(registre, criteres);
+}
+
+function horodatageFichier() {
+  return new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+}
+
 module.exports = createCoreController('api::rapport.rapport', ({ strapi: app }) => ({
+
+  /**
+   * GET /api/rapports/journal/pdf
+   * Registre officiel au format PDF, généré côté serveur depuis la base.
+   * Query : q, sens, origine, dateDebut, dateFin.
+   */
+  async journalPdf(ctx) {
+    const refuse = await assertPeutExporterJournal(app, ctx);
+    if (refuse) return refuse;
+
+    const criteres = lireCriteresJournal(ctx);
+    try {
+      const lignes = await chargerRegistreJournal(app, criteres);
+      const pdf = await journalExport.genererPdf(lignes, {
+        ...criteres,
+        nombreLignes: lignes.length,
+      });
+      ctx.set('Content-Type', 'application/pdf');
+      ctx.set(
+        'Content-Disposition',
+        `inline; filename="journal-comptable-${horodatageFichier()}.pdf"`
+      );
+      ctx.set('Cache-Control', 'no-store');
+      ctx.body = pdf;
+    } catch (e) {
+      ctx.status = 500;
+      ctx.body = {
+        error: {
+          status: 500,
+          name: 'ExportError',
+          message: "Impossible de générer le PDF du journal comptable.",
+          details: e && e.message ? e.message : undefined,
+        },
+      };
+    }
+  },
+
+  /**
+   * GET /api/rapports/journal/xlsx
+   * Registre officiel au format Excel (.xlsx), généré côté serveur.
+   */
+  async journalXlsx(ctx) {
+    const refuse = await assertPeutExporterJournal(app, ctx);
+    if (refuse) return refuse;
+
+    const criteres = lireCriteresJournal(ctx);
+    try {
+      const lignes = await chargerRegistreJournal(app, criteres);
+      const xlsx = await journalExport.genererXlsx(lignes, {
+        ...criteres,
+        nombreLignes: lignes.length,
+      });
+      ctx.set(
+        'Content-Type',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      );
+      ctx.set(
+        'Content-Disposition',
+        `attachment; filename="journal-comptable-${horodatageFichier()}.xlsx"`
+      );
+      ctx.set('Cache-Control', 'no-store');
+      ctx.body = xlsx;
+    } catch (e) {
+      ctx.status = 500;
+      ctx.body = {
+        error: {
+          status: 500,
+          name: 'ExportError',
+          message: "Impossible de générer le classeur Excel du journal comptable.",
+          details: e && e.message ? e.message : undefined,
+        },
+      };
+    }
+  },
+
   /**
    * GET /api/rapports/statistiques
    * Nombre d'enregistrements réels utilisés par les rapports.

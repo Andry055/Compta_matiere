@@ -47,8 +47,8 @@ async function ouvrirDetails(ligne: JournalLigne) {
   render(<Journal />);
   const boutons = await screen.findAllByRole("button", { name: /Détails/ });
   const bouton = boutons.find((bouton) =>
-    // `div.border` : la carte englobante (le bouton lui-même porte « border »).
-    bouton.closest("div.border")?.textContent?.includes(ligne.designation)
+    // `tr` : la ligne du registre englobant le bouton « Détails ».
+    bouton.closest("tr")?.textContent?.includes(ligne.designation)
   );
   expect(
     bouton,

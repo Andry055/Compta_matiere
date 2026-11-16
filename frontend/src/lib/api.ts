@@ -1963,6 +1963,59 @@ export async function countSortiesASignerDepositaire(): Promise<number | null> {
 }
 
 /**
+ * Ordres en attente de la signature 2 (dépositaire) : le magasinier a signé la
+ * préparation, le dépositaire ne l'a pas encore fait. Mêmes filtres SERVEUR que
+ * `countSortiesASignerDepositaire`, mais on lit les références pour alimenter
+ * l'alerte « nouvel ordre à signer » de la cloche.
+ */
+export async function fetchOrdresASignerDepositaire(): Promise<
+  SortieRecord[] | null
+> {
+  const pageSize = 100;
+  let page = 1;
+  let pageCount = 1;
+  const ordres: SortieRecord[] = [];
+
+  try {
+    do {
+      const { data } = await api.get("/api/sorties", {
+        timeout: 5000,
+        params: {
+          "filters[statut][$eq]": "en_preparation",
+          "filters[magasinier_signed][$eq]": true,
+          "filters[depositaire_signed][$eq]": false,
+          "sort": "date_sortie:desc",
+          "pagination[page]": page,
+          "pagination[pageSize]": pageSize,
+          fields: [
+            "documentId",
+            "reference",
+            "date_sortie",
+            "statut",
+            "magasinier_signed",
+            "depositaire_signed",
+          ],
+        },
+      });
+
+      const rows: StrapiEntity[] = data?.data ?? [];
+      ordres.push(...rows.map(mapSortie));
+
+      const pagination = data?.meta?.pagination;
+      pageCount =
+        pagination && typeof pagination.pageCount === "number"
+          ? pagination.pageCount
+          : 1;
+      page++;
+    } while (page <= pageCount);
+
+    return ordres;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Compte les ordres à AUTORISER par le chef logistique : statut en_preparation,
  * signatures 1 et 2 posées, signature 3 absente. Filtre SERVEUR + pageSize=1 :
  * on ne veut QUE le total (badge du menu), jamais le détail.
@@ -2815,4 +2868,45 @@ export async function createRemiseDetenteur(
     updatedAt: row.updatedAt,
     publishedAt: row.publishedAt,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Journal comptable — exports officiels générés par le serveur
+// ---------------------------------------------------------------------------
+
+export type FormatExportJournal = 'pdf' | 'xlsx';
+
+export interface FiltresExportJournal {
+  q?: string;
+  sens?: string;
+  origine?: string;
+  dateDebut?: string;
+  dateFin?: string;
+}
+
+/**
+ * Télécharge le registre officiel produit par le backend (PDF ou Excel).
+ *
+ * Le fichier est construit côté serveur à partir de la BASE (entrées validées
+ * et sorties comptabilisées) : aucune donnée n'est assemblée dans le
+ * navigateur. Les filtres de l'écran sont transmis pour que le document
+ * corresponde à ce qui est affiché.
+ */
+export async function exporterJournalDepuisServeur(
+  format: FormatExportJournal,
+  filtres: FiltresExportJournal = {}
+): Promise<Blob> {
+  const params: Record<string, string> = {};
+  if (filtres.q) params.q = filtres.q;
+  if (filtres.sens && filtres.sens !== 'tout') params.sens = filtres.sens;
+  if (filtres.origine) params.origine = filtres.origine;
+  if (filtres.dateDebut) params.dateDebut = filtres.dateDebut;
+  if (filtres.dateFin) params.dateFin = filtres.dateFin;
+
+  const { data } = await api.get(`/api/rapports/journal/${format}`, {
+    params,
+    responseType: 'blob',
+    timeout: 60000,
+  });
+  return data as Blob;
 }

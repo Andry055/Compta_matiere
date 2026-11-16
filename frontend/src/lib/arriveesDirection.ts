@@ -10,6 +10,10 @@
 //      DESTINATAIRE est celle de l'utilisateur — le matériel arrive chez lui ;
 //   3. les DEMANDES validées : sortie signée 3/3 puis remise au demandeur.
 //
+// Un matériel DÉJÀ TRANSFÉRÉ vers une autre direction (transfert validé 3/3
+// partant de celle du compte) n'est plus une arrivée de cette direction : sa
+// quantité est retirée des lignes ci-dessus (`retirerMateriauxTransferes`).
+//
 // Les deux dernières sources n'existent pas dans la table `entrees` : elles
 // sont converties en lignes d'arrivée pour être affichées à l'identique.
 // ---------------------------------------------------------------------------
@@ -39,6 +43,11 @@ function quantiteSortie(s: SortieRecord): number {
   return s.lignes.reduce((acc, l) => acc + Number(l.quantite || 0), 0);
 }
 
+/** Clé de comparaison d'un matériel (désignation) : casse et espaces ignorés. */
+function cleMateriel(materiel: string | undefined): string {
+  return (materiel || "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
 /** Vrai si la sortie a reçu ses 3 signatures (matériel effectivement remis). */
 function sortieTroisFoisSignee(s: SortieRecord): boolean {
   return (
@@ -60,6 +69,92 @@ function demandeValidee(s: SortieRecord): boolean {
     s.statut === "Sortie effectuée" ||
     sortieTroisFoisSignee(s)
   );
+}
+
+/**
+ * Quantités DÉJÀ SORTIES de la direction par des transferts validés, par
+ * matériel (désignation). Sert à retirer des arrivées le matériel qui n'est
+ * plus dans la direction.
+ */
+function quantitesTransferees(
+  transferts: TransfertRecord[],
+  libelles: string[]
+): Map<string, number> {
+  const quantites = new Map<string, number>();
+  for (const t of transferts || []) {
+    if (getStatutTransfertAffiche(t) !== "Validée") continue;
+    if (!libelleDeDirection(t.direction, libelles)) continue;
+    const cle = cleMateriel(t.materiel);
+    if (!cle) continue;
+    quantites.set(cle, (quantites.get(cle) || 0) + (Number(t.quantite) || 0));
+  }
+  return quantites;
+}
+
+/**
+ * Retire des arrivées le matériel DÉJÀ TRANSFÉRÉ vers une autre direction :
+ * un transfert validé (3/3) partant de la direction du compte consomme la
+ * quantité correspondante dans ses arrivées — la ligne disparaît dès que tout
+ * le matériel est parti (une partie seulement ⇒ quantité restante).
+ */
+export function retirerMateriauxTransferes(
+  arrivees: EntreeRecord[],
+  transferts: TransfertRecord[],
+  { department, directions = [] }: ContexteArrivees
+): EntreeRecord[] {
+  const libelles = libellesDirectionUtilisateur(department, directions);
+  if (libelles.length === 0) return arrivees || [];
+  const restant = quantitesTransferees(transferts, libelles);
+  if (restant.size === 0) return arrivees || [];
+
+  /** Consomme la quantité transférée et renvoie la quantité encore arrivée. */
+  const consommer = (materiel: string | undefined, quantite: number): number => {
+    const cle = cleMateriel(materiel);
+    const reste = restant.get(cle) || 0;
+    if (reste <= 0) return quantite;
+    const consomme = Math.min(reste, quantite);
+    restant.set(cle, reste - consomme);
+    return quantite - consomme;
+  };
+
+  const resultat: EntreeRecord[] = [];
+  for (const arrivee of arrivees || []) {
+    if (arrivee.lignes && arrivee.lignes.length > 0) {
+      const lignes = arrivee.lignes
+        .map((ligne) => ({
+          ...ligne,
+          quantite: consommer(ligne.designation, Number(ligne.quantite) || 0),
+        }))
+        .filter((ligne) => ligne.quantite > 0);
+      // Matériel entièrement transféré : l'arrivée n'a plus lieu d'être.
+      if (lignes.length === 0) continue;
+      if (lignes.length === arrivee.lignes.length) {
+        resultat.push(arrivee);
+        continue;
+      }
+      const totalLignes = lignes.reduce(
+        (somme, ligne) => somme + (Number(ligne.montant) || 0),
+        0
+      );
+      resultat.push({
+        ...arrivee,
+        lignes,
+        quantite: lignes.reduce(
+          (somme, ligne) => somme + (Number(ligne.quantite) || 0),
+          0
+        ),
+        ...(arrivee.total != null ? { total: totalLignes } : {}),
+      });
+      continue;
+    }
+
+    const quantite = consommer(arrivee.materiel, Number(arrivee.quantite) || 0);
+    if (quantite <= 0) continue;
+    resultat.push(
+      quantite === arrivee.quantite ? arrivee : { ...arrivee, quantite }
+    );
+  }
+  return resultat;
 }
 
 /**
@@ -286,11 +381,15 @@ export function arriveesDirection(
   sorties: SortieRecord[],
   contexte: ContexteArrivees
 ): EntreeRecord[] {
-  return [
-    ...(entrees || []),
-    ...arriveesParTransfert(transferts, contexte),
-    ...arriveesParDemande(sorties, contexte),
-  ];
+  return retirerMateriauxTransferes(
+    [
+      ...(entrees || []),
+      ...arriveesParTransfert(transferts, contexte),
+      ...arriveesParDemande(sorties, contexte),
+    ],
+    transferts,
+    contexte
+  );
 }
 
 /** Libellé de direction du compte, pour les messages d'interface. */

@@ -54,6 +54,12 @@ export function DashboardLayout({ user, onLogout, notificationVersion = 0 }: Das
   // Sortie à ouvrir dans l'espace Distribution, demandée par un clic sur une
   // notification de préparation (magasinier) ou d'autorisation (logistique).
   const [sortieCibleId, setSortieCibleId] = useState<string | number | null>(null)
+  // Transfert à ouvrir en fiche détaillée, demandée par un clic sur une
+  // notification de transfert de la cloche.
+  const [transfertCible, setTransfertCible] = useState<{
+    documentId?: string
+    reference?: string
+  } | null>(null)
   // Demande APPROUVÉE à transformer en ordre de sortie (étape 3) : posée par
   // l'écran Décision (clic « Créer l'ordre de sortie »), elle ouvre la page
   // Distribution sur l'onglet « Ordres de sortie » avec le formulaire prérempli.
@@ -142,7 +148,13 @@ export function DashboardLayout({ user, onLogout, notificationVersion = 0 }: Das
       case "entries":
         return <EntriesPage user={user} />
       case "transferts":
-        return <TransfertsPage user={user} />
+        return (
+          <TransfertsPage
+            user={user}
+            cible={transfertCible}
+            onCibleOuverte={() => setTransfertCible(null)}
+          />
+        )
       case "exits":
         return (
           <ExitsPage
@@ -154,7 +166,7 @@ export function DashboardLayout({ user, onLogout, notificationVersion = 0 }: Das
           />
         )
       case "journal":
-        return <Journal />
+        return <Journal role={user.role} />
       case "journalDirection":
         return <MiniJournalDirection user={user} />
       case "equipment":
@@ -360,7 +372,10 @@ export function DashboardLayout({ user, onLogout, notificationVersion = 0 }: Das
               onOpenEntree={handleOuvrirNotification}
               onOpenSortie={handleOuvrirSortieNotification}
               onOpenDemande={handleOuvrirDemande}
-              onOpenTransfert={() => setActiveSection("transferts")}
+              onOpenTransfert={(cible) => {
+                setTransfertCible(cible ?? null)
+                setActiveSection("transferts")
+              }}
             />
 
             {/* Theme Toggle */}

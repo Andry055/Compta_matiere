@@ -2,10 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
 import {
   arriveeDepuisSortie,
+  arriveesDirection,
   arriveesParDemande,
   rafraichirArrivee,
+  retirerMateriauxTransferes,
 } from "./arriveesDirection";
-import type { SortieRecord } from "./movements";
+import type { EntreeRecord, SortieRecord } from "./movements";
+import type { TransfertRecord } from "./transferts";
 
 const contexte = { department: "DRH - Service Gestion Personnel" };
 
@@ -123,5 +126,146 @@ describe("arrivées de la direction — demandes validées", () => {
     expect(fraiche.signatures?.chefService2).toBe("2026-11-11T10:00:00.000Z");
     expect(fraiche.signataires?.depositaire).toBe("Depositaire DRH");
     expect(fraiche.quantite).toBe(2);
+  });
+});
+
+function entree(partiel: Partial<EntreeRecord> = {}): EntreeRecord {
+  return {
+    id: "entree-1",
+    reference: "ENT-2026-001",
+    dateEntree: "2026-11-05",
+    materiel: "Table ronde",
+    categorie: "Mobilier",
+    quantite: 1,
+    fournisseur: "Fournisseur",
+    numeroFacture: "",
+    direction: "DRH",
+    service: "Service Gestion Personnel",
+    statut: "Validée",
+    responsable: "Responsable",
+    documents: [],
+    ...partiel,
+  };
+}
+
+function transfertValide(partiel: Partial<TransfertRecord> = {}): TransfertRecord {
+  return {
+    id: "trf-1",
+    reference: "TRF-2026-001",
+    qrToken: "TRF-2026-001",
+    date: "2026-11-10",
+    direction: "DRH",
+    directionDestinataire: "Direction Financière",
+    serviceSource: "Service Gestion Personnel",
+    serviceDestinataire: "",
+    materiel: "Table ronde",
+    materielReference: "",
+    quantite: 1,
+    motif: "Réaffectation",
+    observation: "",
+    createur: "Agent",
+    createurEmail: "agent@example.test",
+    responsables: {
+      responsableTransfert: "Agent",
+      depositaire: "Dépositaire",
+      logistique: "Logistique",
+    },
+    validations: {
+      responsableTransfert: { date: "2026-11-10", signataire: "A" },
+      depositaire: { date: "2026-11-10", signataire: "B" },
+      logistique: { date: "2026-11-11", signataire: "C" },
+    },
+    statut: "Validée",
+    historique: [],
+    ...partiel,
+  };
+}
+
+describe("arrivées de la direction — matériel déjà transféré", () => {
+  it("retire une arrivée dont le matériel est parti par un transfert validé", () => {
+    const arrivees = retirerMateriauxTransferes(
+      [entree()],
+      [transfertValide()],
+      contexte
+    );
+    expect(arrivees).toHaveLength(0);
+  });
+
+  it("garde l'arrivée tant que le transfert n'est pas validé 3/3", () => {
+    const partiel = transfertValide({
+      validations: {
+        responsableTransfert: { date: "2026-11-10", signataire: "A" },
+      },
+    });
+    const arrivees = retirerMateriauxTransferes([entree()], [partiel], contexte);
+    expect(arrivees.map((a) => a.reference)).toEqual(["ENT-2026-001"]);
+  });
+
+  it("ne retire que la quantité transférée quand le matériel existe en plusieurs exemplaires", () => {
+    const arrivees = retirerMateriauxTransferes(
+      [entree({ quantite: 5 })],
+      [transfertValide({ quantite: 2 })],
+      contexte
+    );
+    expect(arrivees).toHaveLength(1);
+    expect(arrivees[0].quantite).toBe(3);
+  });
+
+  it("ignore un transfert partant d'une autre direction", () => {
+    const autre = transfertValide({ direction: "Direction Financière" });
+    const arrivees = retirerMateriauxTransferes([entree()], [autre], contexte);
+    expect(arrivees).toHaveLength(1);
+  });
+
+  it("retire la ligne de matériel d'une entrée multi-lignes", () => {
+    const multi = entree({
+      quantite: 2,
+      lignes: [
+        {
+          numeroOrdre: 1,
+          designation: "Table ronde",
+          espece: "Mobilier",
+          unite: "unité",
+          quantite: 1,
+          prixUnitaire: 100000,
+          montant: 100000,
+          nomenclature: "",
+          pieceJustificative: "",
+          observation: "",
+        },
+        {
+          numeroOrdre: 2,
+          designation: "Chaise",
+          espece: "Mobilier",
+          unite: "unité",
+          quantite: 1,
+          prixUnitaire: 50000,
+          montant: 50000,
+          nomenclature: "",
+          pieceJustificative: "",
+          observation: "",
+        },
+      ],
+    });
+    const arrivees = retirerMateriauxTransferes(
+      [multi],
+      [transfertValide()],
+      contexte
+    );
+    expect(arrivees).toHaveLength(1);
+    expect(arrivees[0].lignes?.map((l) => l.designation)).toEqual(["Chaise"]);
+    expect(arrivees[0].quantite).toBe(1);
+  });
+
+  it("applique la règle à la composition des arrivées de la direction", () => {
+    const arrivees = arriveesDirection(
+      [entree(), entree({ id: "entree-2", reference: "ENT-2026-002", materiel: "Chaise" })],
+      [transfertValide()],
+      [sortieValidee()],
+      contexte
+    );
+    const references = arrivees.map((a) => a.reference);
+    expect(references).not.toContain("ENT-2026-001");
+    expect(references).toContain("ENT-2026-002");
   });
 });

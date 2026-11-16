@@ -31,11 +31,7 @@ export interface TransfertValidationInfo {
 export type TransfertCleValidation =
   | "responsableTransfert"
   | "depositaire"
-  | "logistique"
-  // Conservées pour lire les anciens enregistrements (circuit à 4 signatures) :
-  // elles ne figurent plus dans TRANSFERT_VALIDATIONS, donc jamais proposées.
-  | "chefService1"
-  | "chefService2";
+  | "logistique";
 
 export interface TransfertHistorique {
   date: string;
@@ -70,12 +66,8 @@ export interface TransfertRecord {
   responsables: {
     responsableTransfert: string;
     depositaire: string;
-    /** Chef logistique : 3ᵉ signataire du circuit actuel. */
+    /** Chef logistique : 3ᵉ signataire du circuit. */
     logistique?: string;
-    /** Anciennes signatures : plus saisies depuis la suppression des deux
-     *  chefs de service (présentes uniquement sur les anciens transferts). */
-    chefService1?: string;
-    chefService2?: string;
   };
   validations: Partial<Record<TransfertCleValidation, TransfertValidationInfo>>;
   statut: TransfertStatut;
@@ -92,30 +84,14 @@ export const TRANSFERT_VALIDATIONS: Array<{
   { key: "logistique", label: "Logistique" },
 ];
 
-/** Clés du circuit historique (4 signatures), dans l'ordre. */
-const ANCIEN_CIRCUIT: TransfertCleValidation[] = [
-  "responsableTransfert",
-  "depositaire",
-  "chefService1",
-  "chefService2",
-];
-
-/** Nombre de validations attendues par un transfert donné :
- *  4 pour un enregistrement antérieur à la suppression des chefs de service
- *  (il porte encore leurs responsables), 3 sinon. */
-export function validationsAttendues(a: TransfertRecord): number {
-  return clesAttendues(a).length;
+/** Nombre de validations attendues par un transfert donné. */
+export function validationsAttendues(_a: TransfertRecord): number {
+  return TRANSFERT_VALIDATIONS.length;
 }
 
-/** Clés de validation attendues pour CE transfert : les 3 actuelles, ou les
- *  4 de l'ancien circuit pour un enregistrement qui les porte encore. */
-export function clesAttendues(a: TransfertRecord): TransfertCleValidation[] {
-  const ancienCircuit =
-    a.responsables.chefService1 !== undefined ||
-    a.responsables.chefService2 !== undefined ||
-    a.validations.chefService1 !== undefined ||
-    a.validations.chefService2 !== undefined;
-  return ancienCircuit ? ANCIEN_CIRCUIT : TRANSFERT_VALIDATIONS.map((v) => v.key);
+/** Clés de validation attendues pour un transfert : les 3 du circuit. */
+export function clesAttendues(_a: TransfertRecord): TransfertCleValidation[] {
+  return TRANSFERT_VALIDATIONS.map((v) => v.key);
 }
 
 // Le motif est une donnée SAISIE par l'utilisateur (champ libre) : il n'y a
@@ -443,7 +419,6 @@ export function peutValiderTransfert(
   if (user.role === "demandeur") return false; // jamais pour un responsable
   if (key === "depositaire") return user.role === "depositaire";
   if (key === "logistique") return user.role === "logistique";
-  // « chefService1 » / « chefService2 » : circuit supprimé, jamais posables.
   return false;
 }
 

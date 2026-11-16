@@ -530,6 +530,27 @@ test('14 – preparation_rejetee : creerEntrees crée une entrée eventType prep
   assert.strictEqual(entree.payload.signataire_rejet, 'Magasinier Test', 'Le signataire rejet est dans le payload');
 });
 
+test('14 bis – ordre_a_autoriser : creerEntrees cible le chef logistique', async () => {
+  resetMock();
+  const { creerEntrees } = require('../src/api/notification-outbox/services/notification-outbox');
+
+  const app = creerStrapiMock();
+
+  await app.db.transaction(async () => {
+    await creerEntrees(app, 'sortie-2', [{ id: 77, email: 'log@x.com', username: 'Log' }], 'logistique_ordre_a_autoriser', {
+      sortieId: 'sortie-2', reference: 'SOR-2', message: 'À autoriser',
+      signataire_depositaire: 'Depositaire Test',
+    });
+  });
+
+  const entree = entreesOutbox.find(
+    (e) => e.eventType === 'ordre_a_autoriser' && e.recipientId === 77
+  );
+  assert.ok(entree, 'Une entrée ordre_a_autoriser a été créée pour le chef logistique');
+  assert.strictEqual(entree.recipientRole, 'logistique', 'Le rôle destinataire est logistique');
+  assert.strictEqual(entree.payload.signataire_depositaire, 'Depositaire Test', 'Le signataire dépositaire est dans le payload');
+});
+
 test('15 – distribuerNotifications envoie preparation_terminee via SSE au dépositaire', async () => {
   resetMock();
   const { distribuerNotifications, creerEntrees } = require('../src/api/notification-outbox/services/notification-outbox');

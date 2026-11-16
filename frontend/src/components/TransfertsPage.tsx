@@ -13,6 +13,8 @@ import {
   CalendarDays,
   RotateCcw,
   BadgeCheck,
+  ArrowDownLeft,
+  ArrowUpRight,
 } from "lucide-react";
 import { User } from "../App";
 import { entreeRecords, EntreeRecord } from "../lib/movements";
@@ -30,6 +32,8 @@ import {
   listerTransferts,
   statutTransfertBadge,
   transfertsDeDirection,
+  libellesDirectionUtilisateur,
+  libelleDeDirection,
 } from "../lib/transferts";
 import { NewTransfertPage } from "./NewTransfertPage";
 import { TransfertDetailModal } from "./TransfertDetailModal";
@@ -41,6 +45,11 @@ const STATUTS_AFFICHAGE = ["En attente", "Validée"];
 
 interface TransfertsPageProps {
   user?: User;
+  /** Transfert à ouvrir en fiche dès l'arrivée sur la page (clic sur une
+   *  notification de transfert). */
+  cible?: { documentId?: string; reference?: string } | null;
+  /** Appelé une fois la fiche ouverte, pour que le parent oublie la cible. */
+  onCibleOuverte?: () => void;
 }
 
 /**
@@ -50,7 +59,11 @@ interface TransfertsPageProps {
  * pas de sortie, pas de nouvelle entrée, seulement la mise à jour du stock et
  * une traçabilité complète (3 validations obligatoires).
  */
-export function TransfertsPage({ user }: TransfertsPageProps) {
+export function TransfertsPage({
+  user,
+  cible,
+  onCibleOuverte,
+}: TransfertsPageProps) {
   const [showNewForm, setShowNewForm] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [searchOpen, setSearchOpen] = useState(true);
@@ -63,6 +76,7 @@ export function TransfertsPage({ user }: TransfertsPageProps) {
   const [selected, setSelected] = useState<TransfertRecord | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [flash, setFlash] = useState("");
+  const [sens, setSens] = useState<"tous" | "arrivee" | "sortie">("tous");
 
   // Données : transferts (local) + entrées (pour le stock consolidé)
   const [records, setRecords] = useState<TransfertRecord[]>(() =>
@@ -128,6 +142,30 @@ export function TransfertsPage({ user }: TransfertsPageProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Clic sur une notification de transfert : ouvre DIRECTEMENT la fiche du
+  // transfert visé (documentId serveur ou référence), une fois la liste
+  // chargée. Les filtres sont remis à zéro pour que la fiche soit visible.
+  useEffect(() => {
+    if (!cible) return;
+    const trouve = records.find(
+      (t) =>
+        (!!cible.documentId && String(t.id) === String(cible.documentId)) ||
+        (!!cible.reference && t.reference === cible.reference)
+    );
+    if (!trouve) return;
+    setShowNewForm(false);
+    setSearchTerm("");
+    setStatusFilter("Tous");
+    setDirectionFilter("Toutes");
+    setDateDebut("");
+    setDateFin("");
+    setSens("tous");
+    setPage(1);
+    setSelected(trouve);
+    setModalOpen(true);
+    onCibleOuverte?.();
+  }, [cible, records, onCibleOuverte]);
+
   const stock = useMemo(
     () => calculerStock(entrees, records),
     [entrees, records]
@@ -177,11 +215,61 @@ export function TransfertsPage({ user }: TransfertsPageProps) {
     });
   }, [scopedRecords, searchTerm, statusFilter, directionFilter, dateDebut, dateFin]);
 
+  // -------------------------------------------------------------------------
+  // Découpage ARRIVÉE / SORTIE
+  //
+  // Un transfert porte DEUX directions (colonnes serveur `direction` = origine
+  // et `direction_destinataire` = destination). Pour la direction de
+  // l'utilisateur, un transfert est donc soit une ARRIVÉE (sa direction est la
+  // destinataire), soit une SORTIE (sa direction est l'origine). Les colonnes
+  // sont déjà remontées par l'API et le périmètre demandeur est filtré côté
+  // serveur (origine OU destination) : le découpage est un simple affichage,
+  // aucune ligne n'est perdue (sortie = le reste des transferts filtrés).
+  // -------------------------------------------------------------------------
+  const libellesDirection = useMemo(
+    () =>
+      isDemandeur
+        ? libellesDirectionUtilisateur(user?.department || "", directionsRef)
+        : [],
+    [isDemandeur, user?.department, directionsRef]
+  );
+  const decoupageDirection = libellesDirection.length > 0;
+
+  const transfertsArrivee = useMemo(
+    () =>
+      decoupageDirection
+        ? filtered.filter((t) =>
+            libelleDeDirection(directionDestinataireDe(t), libellesDirection)
+          )
+        : [],
+    [filtered, decoupageDirection, libellesDirection]
+  );
+
+  const transfertsSortie = useMemo(
+    () =>
+      decoupageDirection
+        ? filtered.filter(
+            (t) =>
+              !libelleDeDirection(directionDestinataireDe(t), libellesDirection) &&
+              libelleDeDirection(t.direction, libellesDirection)
+          )
+        : [],
+    [filtered, decoupageDirection, libellesDirection]
+  );
+
+  // Liste du tableau unique, filtrée par sens (Tous / Arrivée / Sortie).
+  const lignesSens = useMemo(() => {
+    if (!decoupageDirection) return filtered;
+    if (sens === "arrivee") return transfertsArrivee;
+    if (sens === "sortie") return transfertsSortie;
+    return filtered;
+  }, [decoupageDirection, sens, filtered, transfertsArrivee, transfertsSortie]);
+
   const stats = getStatistiquesTransferts(scopedRecords);
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(lignesSens.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
   const startIndex = (currentPage - 1) * PAGE_SIZE;
-  const visibleRows = filtered.slice(startIndex, startIndex + PAGE_SIZE);
+  const visibleRows = lignesSens.slice(startIndex, startIndex + PAGE_SIZE);
 
   // ------------------------------------------------- formulaire dédié
   if (showNewForm) {
@@ -425,135 +513,82 @@ export function TransfertsPage({ user }: TransfertsPageProps) {
         </div>
       )}
 
-      {/* Tableau */}
+      {/* Tableau unique + filtre de sens Tous / Arrivée / Sortie */}
       <div className="cm-panel cm-panel-solid rounded-lg">
-        <div className="p-4 sm:p-6 border-b border-border">
-          <h3 className="text-lg text-card-foreground">
-            Tableau des transferts ({filtered.length})
-          </h3>
-          <p className="text-sm text-muted-foreground mt-1">
-            Direction d'origine → Service origine → Transfert → Direction
-            destinataire → Stock → Traçabilité
-          </p>
+        <div className="p-4 sm:p-6 border-b border-border space-y-3">
+          <div>
+            <h3 className="text-lg text-card-foreground">
+              {decoupageDirection
+                ? `Transferts (${lignesSens.length})`
+                : `Tableau des transferts (${filtered.length})`}
+            </h3>
+            <p className="text-sm text-muted-foreground mt-1">
+              {decoupageDirection
+                ? "Filtrez par type : tous, transferts entrants dans votre direction ou sortants."
+                : "Direction d'origine → Service origine → Transfert → Direction destinataire → Stock → Traçabilité"}
+            </p>
+          </div>
+
+          {decoupageDirection && (
+            <div className="flex flex-wrap items-center gap-2">
+              {([
+                { key: "tous", label: `Tous (${filtered.length})` },
+                { key: "arrivee", label: `Transferts entrants (${transfertsArrivee.length})` },
+                { key: "sortie", label: `Transferts sortants (${transfertsSortie.length})` },
+              ] as const).map((b) => (
+                <button
+                  key={b.key}
+                  type="button"
+                  onClick={() => {
+                    setSens(b.key);
+                    setPage(1);
+                  }}
+                  className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm border transition-colors ${
+                    sens === b.key
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "border-border text-muted-foreground hover:bg-muted"
+                  }`}
+                >
+                  {b.key === "arrivee" && <ArrowDownLeft className="h-4 w-4" />}
+                  {b.key === "sortie" && <ArrowUpRight className="h-4 w-4" />}
+                  {b.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
         <div className="p-4 sm:p-6">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[980px]">
-              <thead>
-                <tr className="border-b border-border">
-                  <th className="text-left py-3 px-3 text-sm text-muted-foreground">Nomenclature</th>
-                  <th className="text-left py-3 px-3 text-sm text-muted-foreground">Numéro</th>
-                  <th className="text-left py-3 px-3 text-sm text-muted-foreground">Direction d'origine</th>
-                  <th className="text-left py-3 px-3 text-sm text-muted-foreground">Service d'origine</th>
-                  <th className="text-left py-3 px-3 text-sm text-muted-foreground">Direction destinataire</th>
-                  <th className="text-left py-3 px-3 text-sm text-muted-foreground">Matériel</th>
-                  <th className="text-left py-3 px-3 text-sm text-muted-foreground">Quantité</th>
-                  <th className="text-left py-3 px-3 text-sm text-muted-foreground">Date</th>
-                  <th className="text-left py-3 px-3 text-sm text-muted-foreground">Statut</th>
-                  <th className="text-left py-3 px-3 text-sm text-muted-foreground">Validation</th>
-                  <th className="text-left py-3 px-3 text-sm text-muted-foreground">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visibleRows.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={11}
-                      className="py-10 text-center text-sm text-muted-foreground"
-                    >
-                      {records.length === 0
-                        ? "Aucun transfert — créez le premier avec « + Nouveau transfert »."
-                        : "Aucun transfert ne correspond aux critères."}
-                    </td>
-                  </tr>
-                ) : (
-                  visibleRows.map((a) => {
-                    const count = getValidationCount(a);
-                    const attendues = validationsAttendues(a);
-                    const statut = getStatutTransfertAffiche(a);
-                    return (
-                      <tr
-                        key={a.reference}
-                        className="border-b border-border last:border-b-0 hover:bg-muted/30 transition-colors"
-                      >
-                        <td className="py-3 px-3 text-sm font-mono text-card-foreground">
-                          {a.materielReference || "—"}
-                        </td>
-                        <td className="py-3 px-3 text-sm font-mono text-card-foreground">
-                          {a.reference}
-                        </td>
-                        <td className="py-3 px-3 text-sm text-card-foreground">
-                          {a.direction}
-                        </td>
-                        <td className="py-3 px-3 text-sm text-card-foreground max-w-[150px] truncate">
-                          {a.serviceSource}
-                        </td>
-                        <td className="py-3 px-3 text-sm text-card-foreground max-w-[150px] truncate">
-                          {(a.directionDestinataire || "").trim() || "—"}
-                        </td>
-                        <td className="py-3 px-3 text-sm text-card-foreground max-w-[200px] truncate">
-                          {a.materiel}
-                        </td>
-                        <td className="py-3 px-3 text-sm text-card-foreground">
-                          {a.quantite}
-                        </td>
-                        <td className="py-3 px-3 text-sm text-card-foreground whitespace-nowrap">
-                          {new Date(`${a.date}T00:00:00`).toLocaleDateString("fr-FR")}
-                        </td>
-                        <td className="py-3 px-3">
-                          <span
-                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs ${statutTransfertBadge(
-                              statut
-                            )}`}
-                          >
-                            {statut}
-                          </span>
-                        </td>
-                        <td className="py-3 px-3">
-                          <span
-                            title={`${count}/${attendues} validations`}
-                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-mono ${
-                              count >= attendues
-                                ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400"
-                                : count >= 1
-                                ? "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400"
-                                : "bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-400"
-                            }`}
-                          >
-                            {count}/{attendues}
-                          </span>
-                        </td>
-                        <td className="py-3 px-3">
-                          <div className="flex items-center gap-1">
-                            <button
-                              title="Voir"
-                              onClick={() => {
-                                setSelected(a);
-                                setModalOpen(true);
-                              }}
-                              className="p-1.5 rounded text-primary hover:bg-primary/10 transition-colors"
-                            >
-                              <Eye className="h-4 w-4" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
+          <TableauTransferts
+            rows={visibleRows}
+            vide={
+              decoupageDirection
+                ? sens === "arrivee"
+                  ? "Aucun transfert n'arrive dans votre direction."
+                  : sens === "sortie"
+                  ? "Aucun transfert ne part de votre direction."
+                  : filtered.length === 0
+                  ? "Aucun transfert ne correspond aux critères."
+                  : "Aucun transfert."
+                : records.length === 0
+                ? "Aucun transfert — créez le premier avec « + Nouveau transfert »."
+                : "Aucun transfert ne correspond aux critères."
+            }
+            libellesDirection={decoupageDirection ? libellesDirection : []}
+            onOuvrir={(t) => {
+              setSelected(t);
+              setModalOpen(true);
+            }}
+          />
 
           {/* Pagination */}
           <div className="flex flex-col sm:flex-row items-center justify-between gap-3 mt-4">
             <div className="text-xs text-muted-foreground">
-              {filtered.length === 0
+              {lignesSens.length === 0
                 ? "0 résultat"
                 : `${startIndex + 1}-${Math.min(
                     startIndex + PAGE_SIZE,
-                    filtered.length
-                  )} sur ${filtered.length} transferts`}
+                    lignesSens.length
+                  )} sur ${lignesSens.length} transferts`}
             </div>
             <div className="flex items-center gap-2">
               <button
@@ -608,6 +643,166 @@ export function TransfertsPage({ user }: TransfertsPageProps) {
           {flash}
         </Message>
       )}
+    </div>
+  );
+}
+
+/**
+ * Le tableau des transferts (colonnes + pastilles), commun à tous les rôles.
+ * La colonne « Type » distingue arrivée / sortie quand la direction de
+ * l'utilisateur est connue (demandeur).
+ */
+function TableauTransferts({
+  rows,
+  vide,
+  onOuvrir,
+  libellesDirection = [],
+}: {
+  rows: TransfertRecord[];
+  vide: string;
+  onOuvrir: (t: TransfertRecord) => void;
+  libellesDirection?: string[];
+}) {
+  // La colonne « Type » n'a de sens que si la direction de l'utilisateur est
+  // connue (demandeur) : les autres rôles voient toutes les directions.
+  const avecType = libellesDirection.length > 0;
+
+  const typeDe = (t: TransfertRecord): "Arrivée" | "Sortie" | null => {
+    if (!avecType) return null;
+    if (libelleDeDirection(directionDestinataireDe(t), libellesDirection))
+      return "Arrivée";
+    if (libelleDeDirection(t.direction, libellesDirection)) return "Sortie";
+    return null;
+  };
+
+  return (
+    <div className="overflow-x-auto">
+      <table className={`w-full ${avecType ? "min-w-[1080px]" : "min-w-[980px]"}`}>
+        <thead>
+          <tr className="border-b border-border">
+            <th className="text-left py-3 px-3 text-sm text-muted-foreground">Nomenclature</th>
+            <th className="text-left py-3 px-3 text-sm text-muted-foreground">Numéro</th>
+            {avecType && (
+              <th className="text-left py-3 px-3 text-sm text-muted-foreground">Type</th>
+            )}
+            <th className="text-left py-3 px-3 text-sm text-muted-foreground">Direction d'origine</th>
+            <th className="text-left py-3 px-3 text-sm text-muted-foreground">Service d'origine</th>
+            <th className="text-left py-3 px-3 text-sm text-muted-foreground">Direction destinataire</th>
+            <th className="text-left py-3 px-3 text-sm text-muted-foreground">Matériel</th>
+            <th className="text-left py-3 px-3 text-sm text-muted-foreground">Quantité</th>
+            <th className="text-left py-3 px-3 text-sm text-muted-foreground">Date</th>
+            <th className="text-left py-3 px-3 text-sm text-muted-foreground">Statut</th>
+            <th className="text-left py-3 px-3 text-sm text-muted-foreground">Validation</th>
+            <th className="text-left py-3 px-3 text-sm text-muted-foreground">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.length === 0 ? (
+            <tr>
+              <td
+                colSpan={avecType ? 12 : 11}
+                className="py-10 text-center text-sm text-muted-foreground"
+              >
+                {vide}
+              </td>
+            </tr>
+          ) : (
+            rows.map((a) => {
+              const count = getValidationCount(a);
+              const attendues = validationsAttendues(a);
+              const statut = getStatutTransfertAffiche(a);
+              const type = typeDe(a);
+              return (
+                <tr
+                  key={a.reference}
+                  className="border-b border-border last:border-b-0 hover:bg-muted/30 transition-colors"
+                >
+                  <td className="py-3 px-3 text-sm font-mono text-card-foreground">
+                    {a.materielReference || "—"}
+                  </td>
+                  <td className="py-3 px-3 text-sm font-mono text-card-foreground">
+                    {a.reference}
+                  </td>
+                  {avecType && (
+                  <td className="py-3 px-3 text-sm">
+                    {type ? (
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                          type === "Arrivée"
+                            ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400"
+                            : "bg-sky-100 text-sky-800 dark:bg-sky-900/30 dark:text-sky-400"
+                        }`}
+                      >
+                        {type === "Arrivée" ? (
+                          <ArrowDownLeft className="h-3.5 w-3.5" />
+                        ) : (
+                          <ArrowUpRight className="h-3.5 w-3.5" />
+                        )}
+                        {type}
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    )}
+                  </td>
+                  )}
+                  <td className="py-3 px-3 text-sm text-card-foreground">
+                    {a.direction}
+                  </td>
+                  <td className="py-3 px-3 text-sm text-card-foreground max-w-[150px] truncate">
+                    {a.serviceSource}
+                  </td>
+                  <td className="py-3 px-3 text-sm text-card-foreground max-w-[150px] truncate">
+                    {(a.directionDestinataire || "").trim() || "—"}
+                  </td>
+                  <td className="py-3 px-3 text-sm text-card-foreground max-w-[200px] truncate">
+                    {a.materiel}
+                  </td>
+                  <td className="py-3 px-3 text-sm text-card-foreground">
+                    {a.quantite}
+                  </td>
+                  <td className="py-3 px-3 text-sm text-card-foreground whitespace-nowrap">
+                    {new Date(`${a.date}T00:00:00`).toLocaleDateString("fr-FR")}
+                  </td>
+                  <td className="py-3 px-3">
+                    <span
+                      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs ${statutTransfertBadge(
+                        statut
+                      )}`}
+                    >
+                      {statut}
+                    </span>
+                  </td>
+                  <td className="py-3 px-3">
+                    <span
+                      title={`${count}/${attendues} validations`}
+                      className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-mono ${
+                        count >= attendues
+                          ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400"
+                          : count >= 1
+                          ? "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400"
+                          : "bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-400"
+                      }`}
+                    >
+                      {count}/{attendues}
+                    </span>
+                  </td>
+                  <td className="py-3 px-3">
+                    <div className="flex items-center gap-1">
+                      <button
+                        title="Voir"
+                        onClick={() => onOuvrir(a)}
+                        className="p-1.5 rounded text-primary hover:bg-primary/10 transition-colors"
+                      >
+                        <Eye className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })
+          )}
+        </tbody>
+      </table>
     </div>
   );
 }

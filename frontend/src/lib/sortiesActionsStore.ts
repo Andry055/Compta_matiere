@@ -19,6 +19,7 @@ import {
   fetchAllSortiesOrThrow,
   fetchOrdresPourAlertes,
   fetchOrdresAAutoriser,
+  fetchOrdresASignerDepositaire,
   SortieRecord,
 } from "./api";
 import {
@@ -28,7 +29,10 @@ import {
   type AlerteSorties,
   type EtatAlertesSorties,
 } from "./sortieAlertes";
-import { ordresAAutoriser } from "./sortieControle";
+import {
+  estASignerParDepositaire,
+  ordresAAutoriser,
+} from "./sortieControle";
 
 export interface SortiesActionsStoreState {
   /** Détail complet — seulement quand un lecteur Distribution est monté. */
@@ -44,6 +48,9 @@ export interface SortiesActionsStoreState {
   alertes: AlerteSorties[];
   /** Alertes « nouvel ordre à autoriser » (mêmes règles, état distinct). */
   alertesAutorisation: AlerteSorties[];
+  /** Alertes « nouvel ordre à signer » du dépositaire : le magasinier vient de
+   *  valider la préparation (signature 1), la signature 2 manque. */
+  alertesDepositaire: AlerteSorties[];
   loading: boolean;
   error: boolean;
 }
@@ -58,6 +65,7 @@ export class SortiesActionsStore {
     totalAAutoriser: null,
     alertes: [],
     alertesAutorisation: [],
+    alertesDepositaire: [],
     loading: false,
     error: false,
   };
@@ -74,6 +82,7 @@ export class SortiesActionsStore {
   private releveEnCours = false;
   private alertes: EtatAlertesSorties = etatAlertesInitial();
   private alertesAutorisation: EtatAlertesSorties = etatAlertesInitial();
+  private alertesDepositaire: EtatAlertesSorties = etatAlertesInitial();
 
   constructor() {
     if (typeof document !== "undefined") {
@@ -136,8 +145,14 @@ export class SortiesActionsStore {
       }
       if (options.depositaire) {
         this.lecteursDepositaire = Math.max(0, this.lecteursDepositaire - 1);
-        if (this.lecteursDepositaire === 0 && this.state.totalASignerDepositaire !== null) {
-          this.setState({ totalASignerDepositaire: null });
+        if (this.lecteursDepositaire === 0) {
+          // Plus aucun lecteur dépositaire : compteur et alertes n'ont plus de sens.
+          if (this.state.totalASignerDepositaire !== null) {
+            this.setState({ totalASignerDepositaire: null });
+          }
+          if (this.state.alertesDepositaire.length > 0) {
+            this.setState({ alertesDepositaire: [] });
+          }
         }
       }
       if (this.lecteurs === 0) this.arreter();
@@ -172,7 +187,7 @@ export class SortiesActionsStore {
     try {
       const demandeAutorisation = this.lecteursAutorisation > 0;
       const demandeDepositaire = this.lecteursDepositaire > 0;
-      const [total, ordres, totalA, ordresA, totalDepositaire] = await Promise.all([
+      const [total, ordres, totalA, ordresA, totalDepositaire, ordresDepositaire] = await Promise.all([
         countSortiesPourPreparation(),
         fetchOrdresPourAlertes(),
         // Requêtes logistique : UNIQUEMENT si un consommateur est monté
@@ -186,6 +201,9 @@ export class SortiesActionsStore {
           : Promise.resolve(undefined),
         demandeDepositaire
           ? countSortiesASignerDepositaire()
+          : Promise.resolve(undefined),
+        demandeDepositaire
+          ? fetchOrdresASignerDepositaire()
           : Promise.resolve(undefined),
       ]);
       if (total === null || ordres === null) echec = true;
@@ -203,7 +221,18 @@ export class SortiesActionsStore {
             (sortie) => ordresAAutoriser([sortie]).length === 1
           );
         }
-        if (demandeDepositaire && totalDepositaire === null) echec = true;
+        if (demandeDepositaire) {
+          if (totalDepositaire === null || ordresDepositaire === null) echec = true;
+          if (ordresDepositaire) {
+            // Éligibilité DU RÔLE : signature 1 posée (magasinier), signature 2
+            // absente (dépositaire) → l'ordre vient d'être validé en préparation.
+            this.alertesDepositaire = recalculerAlertes(
+              this.alertesDepositaire,
+              ordresDepositaire,
+              estASignerParDepositaire
+            );
+          }
+        }
       }
 
       let sorties = this.state.sorties;
@@ -222,6 +251,7 @@ export class SortiesActionsStore {
         totalAAutoriser: demandeAutorisation ? (totalA ?? null) : null,
         alertes: alertesVisibles(this.alertes),
         alertesAutorisation: alertesVisibles(this.alertesAutorisation),
+        alertesDepositaire: alertesVisibles(this.alertesDepositaire),
         loading: false,
         error: echec,
       });

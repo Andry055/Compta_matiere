@@ -50,7 +50,7 @@ export function StaffDashboardLayout({ user, onLogout }: StaffDashboardLayoutPro
           />
         )
       case "journal":
-        return <Journal />
+        return <Journal role={user.role} />
       case "entry":
         return <MaterialEntry user={user} />
       case "exit":

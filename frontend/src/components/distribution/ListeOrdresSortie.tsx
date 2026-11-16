@@ -185,7 +185,7 @@ export function ListeOrdresSortie({
   const badgeActionEnAttente = (nombre: number) =>
     nombre > 0 ? (
       <span
-        className="ml-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1.5 text-[11px] font-semibold leading-none text-white"
+        className="ml-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full border border-current px-1.5 text-[11px] font-semibold leading-none text-current"
         aria-label={`${nombre} action${nombre === 1 ? "" : "s"} en attente`}
       >
         {nombre}

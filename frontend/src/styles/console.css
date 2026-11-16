@@ -1954,4 +1954,314 @@ input[type="radio"] {
   @apply hover:translate-y-1 hover:shadow-lg;
 }
 
+/* ==========================================================================
+   12ter. JOURNAL COMPTABLE — barre d'outils, pastilles et registre tabulaire
+   --------------------------------------------------------------------------
+   Registre « officiel » : en-tête de colonnes en petites capitales, lignes
+   survolées discrètement, codes en chasse fixe turquoise et montants alignés
+   sur la droite (tabular-nums). Aucun dégradé, aucune couleur saturée pleine :
+   seul le bouton de filtre actif reçoit l'aplat d'accent.
+   ========================================================================== */
+
+/* --- Bandeau de synchronisation (en-tête) ------------------------------- */
+.cm-jrn-sync {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 1.75rem;
+  padding: 0 0.6rem;
+  border-radius: 999px;
+  border: 1px solid var(--cm-hairline-strong);
+  background-color: color-mix(in oklch, var(--card) 55%, transparent);
+  color: var(--muted-foreground);
+  font-size: 0.7rem;
+  white-space: nowrap;
+}
+
+.cm-jrn-sync::before {
+  content: "";
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 999px;
+  background-color: var(--cm-success);
+  box-shadow: 0 0 8px var(--cm-success);
+}
+
+/* --- Barre d'outils : pastilles de sens + recherche --------------------- */
+.cm-jrn-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.cm-jrn-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.cm-jrn-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  height: 2.5rem;
+  padding: 0 0.95rem;
+  border-radius: 999px;
+  border: 1px solid var(--cm-hairline-strong);
+  background-color: color-mix(in oklch, var(--card) 60%, transparent);
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color 0.18s var(--cm-ease),
+    border-color 0.18s var(--cm-ease),
+    background-color 0.18s var(--cm-ease);
+}
+
+.cm-jrn-pill:hover {
+  color: var(--foreground);
+  border-color: color-mix(in oklch, var(--primary) 45%, var(--cm-hairline-strong));
+}
+
+.cm-jrn-pill[aria-pressed="true"] {
+  background-color: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+  font-weight: 600;
+}
+
+.cm-jrn-pill-count {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.7rem;
+  opacity: 0.9;
+}
+
+.cm-jrn-search {
+  position: relative;
+  flex: 1 1 15rem;
+  max-width: 24rem;
+}
+
+/* --- Filtres avancés ---------------------------------------------------- */
+.cm-jrn-filterbox {
+  display: grid;
+  gap: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--cm-hairline);
+  border-radius: 0.75rem;
+  background-color: color-mix(in oklch, var(--muted) 30%, transparent);
+}
+
+@media (min-width: 768px) {
+  .cm-jrn-filterbox {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* --- Registre tabulaire ------------------------------------------------- */
+.cm-jrn-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--cm-hairline);
+  border-radius: 0.75rem;
+  background-color: color-mix(in oklch, var(--card) 45%, transparent);
+}
+
+.cm-jrn-table {
+  width: 100%;
+  min-width: 68rem;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.cm-jrn-table thead th {
+  padding: 0.7rem 1rem;
+  text-align: left;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+  background-color: color-mix(in oklch, var(--muted) 45%, transparent);
+  border-bottom: 1px solid var(--cm-hairline);
+  white-space: nowrap;
+}
+
+.cm-jrn-table td {
+  padding: 0.8rem 1rem;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--cm-hairline);
+}
+
+.cm-jrn-table tbody tr {
+  transition: background-color 0.18s var(--cm-ease);
+}
+
+.cm-jrn-table tbody tr:hover {
+  background-color: color-mix(in oklch, var(--primary) 7%, transparent);
+}
+
+.cm-jrn-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.cm-jrn-th-right {
+  text-align: right;
+}
+
+/* Colonnes numériques : chiffres alignés, jamais de retour à la ligne. */
+.cm-jrn-num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cm-jrn-right {
+  text-align: right;
+}
+
+/* Code comptable (n° d'écriture, pièce jointe) : chasse fixe turquoise. */
+.cm-jrn-code {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  letter-spacing: 0.01em;
+  color: var(--primary);
+  white-space: nowrap;
+}
+
+.cm-jrn-desc {
+  display: block;
+  max-width: 26rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.cm-jrn-sub {
+  display: block;
+  margin-top: 0.2rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.72rem;
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+
+/* Montant : turquoise, gras, aligné à droite. */
+.cm-jrn-amount {
+  text-align: right;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--primary);
+  white-space: nowrap;
+}
+
+/* --- Pastilles de type / origine --------------------------------------- */
+.cm-jrn-tags {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.3rem;
+}
+
+.cm-jrn-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  height: 1.5rem;
+  padding: 0 0.55rem;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.cm-jrn-tag-sortie {
+  color: color-mix(in oklch, var(--destructive) 55%, var(--foreground));
+  background-color: color-mix(in oklch, var(--destructive) 16%, transparent);
+  border-color: color-mix(in oklch, var(--destructive) 34%, transparent);
+}
+
+.cm-jrn-tag-entree {
+  color: color-mix(in oklch, var(--cm-success) 65%, var(--foreground));
+  background-color: color-mix(in oklch, var(--cm-success) 14%, transparent);
+  border-color: color-mix(in oklch, var(--cm-success) 32%, transparent);
+}
+
+.cm-jrn-tag-neutral {
+  color: var(--muted-foreground);
+  background-color: color-mix(in oklch, var(--muted) 65%, transparent);
+  border-color: var(--cm-hairline-strong);
+  font-weight: 500;
+}
+
+/* --- Actions de ligne : cibles d'au moins 44 px ------------------------ */
+.cm-jrn-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.4rem;
+}
+
+.cm-jrn-actions .cm-jrn-btn {
+  min-height: 2.75rem;
+}
+
+/* --- Pied de registre --------------------------------------------------- */
+.cm-jrn-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--cm-hairline);
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+
+.cm-jrn-footer strong {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--primary);
+}
+
+/* Pagination du registre (10 écritures par page) */
+.cm-jrn-pager {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.15rem;
+  border: 1px solid var(--cm-hairline);
+  border-radius: 0.65rem;
+  background: var(--cm-surface-soft, rgba(255, 255, 255, 0.03));
+}
+
+.cm-jrn-pager-label {
+  min-width: 6.5rem;
+  text-align: center;
+  font-size: 0.72rem;
+  letter-spacing: 0.02em;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 640px) {
+  .cm-jrn-pager {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+
 }

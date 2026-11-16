@@ -124,18 +124,6 @@ export function modelePvReception(
     totalMontant: lignes.reduce((somme, l) => somme + l.montant, 0),
     signataires: [
       {
-        role: "LE MAGASINIER",
-        nom: signataires.chefService1 || magasinierName,
-        date: signatures.chefService1 || "",
-        signe: !!signatures.chefService1,
-      },
-      {
-        role: "LA LOGISTIQUE",
-        nom: signataires.chefService2 || logistiqueName,
-        date: signatures.chefService2 || "",
-        signe: !!signatures.chefService2,
-      },
-      {
         role: "LE DÉPOSITAIRE COMPTABLE",
         nom: signataires.depositaire || depositaireName,
         date: signatures.depositaire || "",

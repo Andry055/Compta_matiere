@@ -25,12 +25,29 @@ function transfert(partiel: Partial<TransfertRecord>): TransfertRecord {
     observation: "",
     createur: "Randriamampionona Tolotra",
     createurEmail: "tolotra.randria@mtefop.gov.mg",
-    responsables: { responsableTransfert: "Randriamampionona Tolotra", depositaire: "" },
+    responsables: {
+      responsableTransfert: "Randriamampionona Tolotra",
+      depositaire: "Hery Rakotomalala",
+      logistique: "Njaka Rabe",
+    },
     validations: {},
     statut: "En attente",
     historique: [],
     ...partiel,
   };
+}
+
+/** Transfert entièrement validé (3 signatures). */
+function transfertValide(partiel: Partial<TransfertRecord> = {}): TransfertRecord {
+  return transfert({
+    statut: "Validée",
+    validations: {
+      responsableTransfert: { date: "2026-11-10", signataire: "A" },
+      depositaire: { date: "2026-11-10", signataire: "B" },
+      logistique: { date: "2026-11-11", signataire: "C" },
+    },
+    ...partiel,
+  });
 }
 
 const sortie: SortieRecord = {
@@ -56,18 +73,39 @@ const demandeur = {
 };
 
 describe("sortiesDeDirection — transferts de la direction", () => {
-  it("ajoute les transferts partant de la direction du demandeur", () => {
-    const lignes = sortiesDeDirection([sortie], [transfert({})], demandeur, directions);
-    expect(lignes.map((l) => l.reference)).toEqual(["TRF-2026-004", "SOR-2026-001"]);
+  it("n'affiche que les transferts validés partant de la direction du demandeur", () => {
+    const lignes = sortiesDeDirection(
+      [sortie],
+      [transfertValide({})],
+      demandeur,
+      directions
+    );
+    expect(lignes.map((l) => l.reference)).toEqual(["TRF-2026-004"]);
     const ligne = lignes[0];
     expect(ligne.transfert?.reference).toBe("TRF-2026-004");
     expect(ligne.categorie).toBe("Transfert");
     expect(ligne.beneficiaire).toBe("Direction Financière");
-    expect(ligne.statut).toBe("En préparation");
+    expect(ligne.statut).toBe("Validée");
+  });
+
+  it("n'affiche aucune sortie de stock", () => {
+    const lignes = sortiesDeDirection([sortie], [], demandeur, directions);
+    expect(lignes).toHaveLength(0);
+  });
+
+  it("ignore les transferts non validés (moins de 3 signatures)", () => {
+    const partiel = transfert({
+      validations: {
+        responsableTransfert: { date: "2026-11-10", signataire: "A" },
+        depositaire: { date: "2026-11-10", signataire: "B" },
+      },
+    });
+    const lignes = sortiesDeDirection([], [partiel], demandeur, directions);
+    expect(lignes).toHaveLength(0);
   });
 
   it("ignore les transferts des autres directions", () => {
-    const autre = transfert({
+    const autre = transfertValide({
       id: "TRF-2026-005",
       reference: "TRF-2026-005",
       direction: "Direction Logistique",
@@ -77,10 +115,21 @@ describe("sortiesDeDirection — transferts de la direction", () => {
     expect(lignes).toHaveLength(0);
   });
 
+  it("ignore les transferts reçus (direction destinataire seulement)", () => {
+    const recu = transfertValide({
+      id: "TRF-2026-006",
+      reference: "TRF-2026-006",
+      direction: "Direction Financière",
+      directionDestinataire: "Direction des Ressources Humaines",
+    });
+    const lignes = sortiesDeDirection([], [recu], demandeur, directions);
+    expect(lignes).toHaveLength(0);
+  });
+
   it("ne restreint pas la liste pour les rôles habilités", () => {
     const lignes = sortiesDeDirection(
       [sortie],
-      [transfert({})],
+      [transfertValide({})],
       { role: "depositaire", name: "Hery", department: "DAF - Service Comptabilité Matière" },
       directions
     );
@@ -88,14 +137,6 @@ describe("sortiesDeDirection — transferts de la direction", () => {
   });
 
   it("présente un transfert validé comme une sortie validée", () => {
-    const valide = transfert({
-      statut: "Validée",
-      validations: {
-        responsableTransfert: { date: "2026-11-10", signataire: "A" },
-        depositaire: { date: "2026-11-10", signataire: "B" },
-        logistique: { date: "2026-11-11", signataire: "C" },
-      },
-    });
-    expect(transfertEnSortie(valide).statut).toBe("Validée");
+    expect(transfertEnSortie(transfertValide()).statut).toBe("Validée");
   });
 });

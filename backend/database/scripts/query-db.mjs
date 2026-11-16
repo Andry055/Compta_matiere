@@ -1,8 +1,10 @@
 import { createRequire } from 'module';
-import path from 'path';
+import { fileURLToPath } from 'url';
 
 const require = createRequire(import.meta.url);
-const dbPath = process.argv[2] || path.resolve('backend/.tmp/data.db');
+const dbPath =
+  process.argv[2] ||
+  fileURLToPath(new URL('../../.tmp/data.db', import.meta.url));
 const Database = require('better-sqlite3');
 
 const db = new Database(dbPath, { readonly: true });

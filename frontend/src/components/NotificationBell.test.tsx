@@ -18,6 +18,9 @@ vi.mock("../lib/api", () => ({
   // Flux DU CHEF LOGISTIQUE (badge/cloche) — requis par le store partagé.
   countSortiesAAutoriser: vi.fn(async () => 0),
   fetchOrdresAAutoriser: vi.fn(async () => []),
+  // Flux DU DÉPOSITAIRE : ordres que le magasinier vient de valider.
+  countSortiesASignerDepositaire: vi.fn(async () => 0),
+  fetchOrdresASignerDepositaire: vi.fn(async () => []),
   fetchAllSortiesOrThrow: vi.fn(async () => []),
   // Flux DU DÉPOSITAIRE : ordres acceptés par le chef logistique (3ᵉ sig.).
   fetchOrdresValidesPourDepositaire: vi.fn(async () => []),

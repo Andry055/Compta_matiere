@@ -16,6 +16,16 @@ module.exports = {
   routes: [
     {
       method: 'GET',
+      path: '/rapports/journal/pdf',
+      handler: 'rapport.journalPdf',
+    },
+    {
+      method: 'GET',
+      path: '/rapports/journal/xlsx',
+      handler: 'rapport.journalXlsx',
+    },
+    {
+      method: 'GET',
       path: '/rapports/statistiques',
       handler: 'rapport.statistiques',
     },

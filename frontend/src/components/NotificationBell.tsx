@@ -53,6 +53,15 @@ function notifIcon(type: AppNotification["type"]) {
   }
 }
 
+/** Référence TRF-… citée par une notification (y compris les notifications
+ *  déjà enregistrées avant l'ajout du champ `transfertReference`). */
+function referenceTransfertDe(item: AppNotification): string | undefined {
+  const texte = [item.transfertReference, item.title, item.body, item.message]
+    .filter(Boolean)
+    .join(" ");
+  return texte.match(/\bTRF-[A-Za-z0-9-]+/)?.[0];
+}
+
 function etapeIcon(type: NotificationEtape["type"]) {
   switch (type) {
     case "ecart":
@@ -93,7 +102,7 @@ const ROLES_AVEC_ETAPES: AppRole[] = ["depositaire", "magasinier", "logistique"]
  */
 function alertesSortiesEnEtapes(
   alertes: AlerteSorties[],
-  variante: "preparer" | "autoriser" = "preparer"
+  variante: "preparer" | "autoriser" | "signer" = "preparer"
 ): NotificationEtape[] {
   return alertes.map((alerte) => {
     const plusieurs = alerte.references.length > 1;
@@ -112,6 +121,24 @@ function alertesSortiesEnEtapes(
         body: plusieurs
           ? `${alerte.references.length} ordres attendent votre signature 3 : ${refs}.`
           : `L'ordre ${alerte.references[0]} est prêt pour votre signature 3.`,
+        date: alerte.date,
+      };
+    }
+    if (variante === "signer") {
+      // Dépositaire : le magasinier vient de valider la préparation (1/3),
+      // l'ordre attend la signature 2. Un groupe = une alerte, et elle
+      // disparaît dès que le dépositaire signe (l'ordre quitte la sélection).
+      return {
+        id: `sortie-a-signer-${alerte.ids.join("-")}`,
+        entreeId: alerte.ids[0],
+        reference: refs,
+        type: "sortie" as const,
+        title: plusieurs
+          ? `Nouveaux ordres à signer : ${refs}`
+          : `Nouvel ordre à signer : ${refs}`,
+        body: plusieurs
+          ? `${alerte.references.length} ordres ont été validés par le magasinier et attendent votre signature.`
+          : `L'ordre ${alerte.references[0]} a été validé par le magasinier et attend votre signature.`,
         date: alerte.date,
       };
     }
@@ -141,8 +168,12 @@ interface NotificationBellProps {
   onOpenSortie?: (sortieId?: string | number) => void;
   /** Ouvre l'espace Demandes sur la demande visée par une notification. */
   onOpenDemande?: (demandeDocumentId: string) => void;
-  /** Ouvre la rubrique Transferts depuis une notification de transfert. */
-  onOpenTransfert?: () => void;
+  /** Ouvre la rubrique Transferts — et, si la notification porte un transfert,
+   *  directement la fiche de CE transfert. */
+  onOpenTransfert?: (cible?: {
+    documentId?: string;
+    reference?: string;
+  }) => void;
   /** Demandes du dépositaire qui attendent encore une décision serveur. */
   demandesEnAttente?: DemandeRecord[];
 }
@@ -191,6 +222,10 @@ export function NotificationBell({
   // Chef logistique : alertes « nouvel ordre à autoriser » (signature 3),
   // dérivées du MÊME sondage partagé (aucune requête supplémentaire locale).
   const aDesAutorisations = role === "logistique";
+  // Dépositaire : alerte « nouvel ordre à signer » dès que le MAGASINIER a
+  // validé la préparation (signature 1 posée, signature 2 absente). Elle est
+  // dérivée du MÊME sondage partagé que le badge : aucune requête de plus.
+  const aDesSignaturesDepositaire = role === "depositaire";
 
   const refresh = () => {
     setItems(getNotifications(user));
@@ -234,26 +269,35 @@ export function NotificationBell({
   // ordres et n'écrit rien dans localStorage : une alerte existe tant qu'un
   // de ses ordres n'est pas encore signé, et disparaît dès la signature.
   useEffect(() => {
-    if (!aDesEtapesSortie && !aDesAutorisations) {
+    if (!aDesEtapesSortie && !aDesAutorisations && !aDesSignaturesDepositaire) {
       setEtapesSortie([]);
       return;
     }
     const unsubscribe = sortiesActionsStore.subscribe((state) => {
       setEtapesSortie(
         alertesSortiesEnEtapes(
-          aDesAutorisations ? state.alertesAutorisation : state.alertes,
-          aDesAutorisations ? "autoriser" : "preparer"
+          aDesAutorisations
+            ? state.alertesAutorisation
+            : aDesSignaturesDepositaire
+              ? state.alertesDepositaire
+              : state.alertes,
+          aDesAutorisations
+            ? "autoriser"
+            : aDesSignaturesDepositaire
+              ? "signer"
+              : "preparer"
         )
       );
     });
     const libererSon = sortiesActionsStore.acquire({
       autorisation: aDesAutorisations,
+      depositaire: aDesSignaturesDepositaire,
     });
     return () => {
       unsubscribe();
       libererSon();
     };
-  }, [aDesEtapesSortie, aDesAutorisations]);
+  }, [aDesEtapesSortie, aDesAutorisations, aDesSignaturesDepositaire]);
 
   useEffect(() => {
     refresh();
@@ -330,7 +374,12 @@ export function NotificationBell({
       onOpenDemande(item.demandeDocumentId);
     } else if (item.type === "transfert" && onOpenTransfert) {
       setOpen(false);
-      onOpenTransfert();
+      const reference = referenceTransfertDe(item);
+      const cible =
+        item.transfertDocumentId || reference
+          ? { documentId: item.transfertDocumentId, reference }
+          : undefined;
+      onOpenTransfert(cible);
     }
   };
 
@@ -487,7 +536,10 @@ export function NotificationBell({
             )}
 
             {/* ── 1.bis) Actions en attente du rôle (circuit de préparation des sorties) ── */}
-            {(aDesEtapesSortie || aDesAutorisations) && etapesSortieVisibles.length > 0 && (
+            {(aDesEtapesSortie ||
+              aDesAutorisations ||
+              aDesSignaturesDepositaire) &&
+              etapesSortieVisibles.length > 0 && (
               <>
                 <p className="cm-eyebrow px-4 pt-3 pb-1">
                   En attente — {roleLabel}
@@ -650,7 +702,13 @@ export function NotificationBell({
                   <button
                     key={item.id}
                     onClick={() => handleOpenItem(item)}
-                    title={ouvrable ? "Ouvrir cette demande" : undefined}
+                    title={
+                      ouvrable
+                        ? item.type === "transfert"
+                          ? "Ouvrir ce transfert"
+                          : "Ouvrir cette demande"
+                        : undefined
+                    }
                     className={`w-full flex items-start gap-3 px-4 py-3 text-left border-b border-border last:border-b-0 hover:bg-accent/40 transition-colors ${
                       isUnread ? "bg-blue-50/60 dark:bg-blue-900/10" : ""
                     }`}

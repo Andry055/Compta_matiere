@@ -470,44 +470,6 @@ async function signerLogistique(app, ctx, sortie, documentId, user, body) {
         },
       });
 
-      // --- Création des entrées outbox (dans la même transaction) ----------
-      // Les notifications sont persistées atomiquement avec la validation du
-      // stock. Leur envoi effectif a lieu après le commit, via le distributeur.
-      const directionId = sortie.direction?.documentId;
-      const reference = sortie.reference || documentId;
-      const dateSortie = sortie.date_sortie
-        ? new Date(sortie.date_sortie).toISOString().slice(0, 10)
-        : null;
-
-      const payloadDepot = {
-        sortieId: documentId,
-        reference,
-        date_sortie: dateSortie,
-        direction: directionId,
-        message: `Un ordre de sortie (${reference}) est validé et prêt à être distribué vers votre direction.`,
-      };
-
-      const payloadMag = {
-        sortieId: documentId,
-        reference,
-        date_sortie: dateSortie,
-        direction: directionId,
-        message: `Un ordre de sortie (${reference}) est autorisé : les matériels peuvent être préparés pour l'expédition.`,
-      };
-
-      const depositaires = await findUtilisateursParRoleEtDirection(
-        app,
-        'depositaire',
-        directionId
-      );
-      const magasiniers = await findUtilisateursParRoleEtDirection(
-        app,
-        'magasinier',
-        directionId
-      );
-
-      await creerEntrees(app, documentId, depositaires, 'depositaire', payloadDepot);
-      await creerEntrees(app, documentId, magasiniers, 'magasinier', payloadMag);
     });
   } catch (e) {
     // La transaction a été annulée par strapi.db.transaction : ni stock, ni
@@ -523,8 +485,58 @@ async function signerLogistique(app, ctx, sortie, documentId, user, body) {
     );
   }
 
+  // --- Création des entrées outbox (APRÈS le commit) ------------------------
+  // ⚠️ La recherche des destinataires lit `up_users_direction_lnk` via
+  // `app.db.connection` : une connexion BRUTE, hors transaction. Exécutée
+  // DANS `app.db.transaction`, elle attendait sur SQLite la seule connexion
+  // détenue par cette transaction → interblocage : la requête /sign ne
+  // répondait plus (timeout client à 30 s) et rien n'était validé. Les
+  // notifications sont donc créées après le commit : le stock, la signature
+  // et les mouvements restent atomiques entre eux, et un échec de
+  // notification (jamais bloquant) n'annule pas une validation réussie.
+  try {
+    const directionId = sortie.direction?.documentId;
+    const reference = sortie.reference || documentId;
+    const dateSortie = sortie.date_sortie
+      ? new Date(sortie.date_sortie).toISOString().slice(0, 10)
+      : null;
+
+    const payloadDepot = {
+      sortieId: documentId,
+      reference,
+      date_sortie: dateSortie,
+      direction: directionId,
+      message: `Un ordre de sortie (${reference}) est validé et prêt à être distribué vers votre direction.`,
+    };
+
+    const payloadMag = {
+      sortieId: documentId,
+      reference,
+      date_sortie: dateSortie,
+      direction: directionId,
+      message: `Un ordre de sortie (${reference}) est autorisé : les matériels peuvent être préparés pour l'expédition.`,
+    };
+
+    const depositaires = await findUtilisateursParRoleEtDirection(
+      app,
+      'depositaire',
+      directionId
+    );
+    const magasiniers = await findUtilisateursParRoleEtDirection(
+      app,
+      'magasinier',
+      directionId
+    );
+
+    await creerEntrees(app, documentId, depositaires, 'depositaire', payloadDepot);
+    await creerEntrees(app, documentId, magasiniers, 'magasinier', payloadMag);
+  } catch (e) {
+    app.log.warn(
+      `[sortie] Échec de la création des notifications de validation : ${e.message}`
+    );
+  }
+
   // --- Distribution des notifications outbox (après transaction réussie) ---
-  // Les entrées ont été créées dans la transaction (atomicité avec le stock).
   // Le distributeur les revendique et les envoie via SSE, avec retry en cas
   // d'échec. Un échec d'envoi n'annule pas la validation déjà commitée.
   try {
@@ -963,6 +975,58 @@ module.exports = guardedCoreController(createCoreController, SORTIE_UID, {
         }
       } catch (e) {
         app.log.warn(`[sortie] Échec de la notification 'preparation_terminee' : ${e.message}`);
+      }
+    }
+
+    // --- Notification au chef logistique quand le dépositaire signe (2/3) ---
+    // La signature 2 est posée : l'ordre passe dans la file « À autoriser » du
+    // logistique. Même pattern outbox + SSE que la préparation terminée.
+    if (roleKey === 'depositaire') {
+      try {
+        const directionId = apres.direction?.documentId;
+        const reference = apres.reference || documentId;
+        const dateHeure = new Date().toISOString();
+
+        const logisticiens = await findUtilisateursParRoleEtDirection(
+          app,
+          'logistique',
+          directionId
+        );
+
+        if (logisticiens.length > 0) {
+          const payloadAutorisation = {
+            sortieId: documentId,
+            reference,
+            date_heure: dateHeure,
+            direction: directionId,
+            message: `L'ordre de sortie (${reference}) a été signé par le dépositaire et attend votre autorisation (signature 3).`,
+            signataire_depositaire: signataire,
+          };
+
+          await app.db.transaction(async () => {
+            await creerEntrees(
+              app,
+              documentId,
+              logisticiens,
+              'logistique_ordre_a_autoriser',
+              payloadAutorisation
+            );
+          });
+          await distribuerNotifications(app);
+          app.log.info(
+            `[sortie] Notification 'ordre_a_autoriser' créée et distribuée pour la sortie ${reference} (direction=${directionId}, ${logisticiens.length} logistique(s)).`
+          );
+        } else if (!directionId) {
+          app.log.warn(
+            `[sortie] Signature dépositaire ${reference} : aucune direction sur la sortie, notification 'ordre_a_autoriser' non envoyée.`
+          );
+        } else {
+          app.log.warn(
+            `[sortie] Signature dépositaire ${reference} : aucun chef logistique trouvé pour la direction ${directionId}, notification non envoyée.`
+          );
+        }
+      } catch (e) {
+        app.log.warn(`[sortie] Échec de la notification 'ordre_a_autoriser' : ${e.message}`);
       }
     }
 

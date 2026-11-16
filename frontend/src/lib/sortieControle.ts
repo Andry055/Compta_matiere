@@ -108,6 +108,21 @@ export function estRejettable(sortie: SortieRecord): boolean {
 }
 
 /**
+ * Filtre DÉPOSITAIRE, fonction pure : l'ordre attend SA signature (2/3) ssi
+ * il est « en_preparation », que la signature 1 (magasinier) est POSÉE et que
+ * la sienne ne l'est pas encore. C'est exactement le moment où le magasinier
+ * valide la préparation : l'ordre devient une action à faire pour le
+ * dépositaire, d'où l'alerte de la cloche.
+ */
+export function estASignerParDepositaire(sortie: SortieRecord): boolean {
+  return (
+    estSignable(sortie) &&
+    sortie.magasinier_signed === true &&
+    sortie.depositaire_signed !== true
+  );
+}
+
+/**
  * Détermine quels ordres sont prêts pour l'autorisation du chef logistique.
  * Une commande est prête si elle est en statut "En préparation" et que les
  * deux premières signatures (magasinier et dépositaire) sont présentes.

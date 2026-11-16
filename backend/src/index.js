@@ -260,7 +260,7 @@ const DEMANDE_DECISION_ACTIONS = [
 const ROLES_DECISION = ['depositaire'];
 
 // ---------------------------------------------------------------------------
-// Entrées : permissions des endpoints de la validation à 3 signatures.
+// Entrées : permissions des endpoints de la validation (signature du dépositaire).
 // La signature proprement dite est de toute façon contrôlée par rôle dans le
 // contrôleur (un Demandeur ne peut jamais signer) ; ici on accorde seulement
 // l'accès aux routes custom et à la lecture des fournisseurs / matériaux.
@@ -353,6 +353,15 @@ const RAPPORT_ACTIONS = [
   'api::rapport.rapport.bordereau',
 ];
 
+// Export officiel du Journal comptable (PDF / Excel). Les routes sont
+// authentifiées : sans ces permissions, Strapi répond 403 AVANT d'entrer dans
+// le contrôleur (le guard de rôle ne serait jamais atteint). Le magasinier
+// consulte le journal, il exporte donc aussi.
+const JOURNAL_EXPORT_ACTIONS = [
+  'api::rapport.rapport.journalPdf',
+  'api::rapport.rapport.journalXlsx',
+];
+
 const OUVERTURE_ACTIONS = [
   'api::ouverture-exercice.ouverture-exercice.find',
   'api::ouverture-exercice.ouverture-exercice.findOne',
@@ -362,6 +371,12 @@ const OUVERTURE_ACTIONS = [
 ];
 
 const ROLES_RAPPORTS = ['depositaire', 'comptable', 'logistique'];
+const ROLES_JOURNAL_EXPORT = [
+  'depositaire',
+  'comptable',
+  'logistique',
+  'magasinier',
+];
 const ROLES_SORTIE_DISTRIBUTION = ['depositaire', 'magasinier', 'logistique', 'comptable'];
 
 // ---------------------------------------------------------------------------
@@ -644,7 +659,7 @@ const DEMO_SIGNATAIRES = [
     email: 'fara.andriam@mtefop.gov.mg',
     password: 'magasinier123',
     department: 'DAF - Magasin & Entrepôt',
-    fonction: 'Magasinier (Chef de service 1)',
+    fonction: 'Magasinier',
     roleType: 'magasinier',
   },
   {
@@ -652,7 +667,7 @@ const DEMO_SIGNATAIRES = [
     email: 'tojo.razaf@mtefop.gov.mg',
     password: 'logistique123',
     department: 'DAF - Direction Logistique',
-    fonction: 'Chef logistique (Chef de service 2)',
+    fonction: 'Chef logistique',
     roleType: 'logistique',
   },
 ];
@@ -822,7 +837,7 @@ async function ensureAuthSetup(strapi) {
     }
   }
   // 2ter) Le Demandeur peut enregistrer une entrée (statut « En attente »
-  // initial, 0/3 signatures) mais ne reçoit JAMAIS les permissions
+  // initial, non signée) mais ne reçoit JAMAIS les permissions
   // `sign` ni `reject` : la validation reste réservée aux responsables.
   const roleDemandeur = roles['demandeur'];
   if (roleDemandeur) {
@@ -936,6 +951,28 @@ async function ensureAuthSetup(strapi) {
   }
   for (const role of rolesAdministrateur) {
     for (const action of [...RAPPORT_ACTIONS, ...OUVERTURE_ACTIONS]) {
+      const cle = `${role.type}:${action}`;
+      if (accordees.has(cle)) continue;
+      await permQuery.create({ data: { action, role: role.id } });
+      accordees.add(cle);
+    }
+  }
+
+  // 2sexies bis) Permissions « Export du journal comptable » : PDF et Excel
+  // officiels, générés côté serveur depuis la base. Accordées aux profils qui
+  // consultent le journal (dont le magasinier) et aux administrateurs.
+  for (const type of ROLES_JOURNAL_EXPORT) {
+    const role = roles[type];
+    if (!role) continue;
+    for (const action of JOURNAL_EXPORT_ACTIONS) {
+      const cle = `${role.type}:${action}`;
+      if (accordees.has(cle)) continue;
+      await permQuery.create({ data: { action, role: role.id } });
+      accordees.add(cle);
+    }
+  }
+  for (const role of rolesAdministrateur) {
+    for (const action of JOURNAL_EXPORT_ACTIONS) {
       const cle = `${role.type}:${action}`;
       if (accordees.has(cle)) continue;
       await permQuery.create({ data: { action, role: role.id } });

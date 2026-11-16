@@ -77,7 +77,7 @@ test('le contrôleur populate les photos des lignes et renvoie les cibles d\'upl
   //    sur un envoi de photo, et le contrôle d'intégrité reste limité à
   //    etat/conforme (une entrée sans photo passe).
   const blocControles = source.slice(
-    source.indexOf("roleKey === 'chef_service_1' && Array.isArray(body.controles)"),
+    source.indexOf("roleKey === 'depositaire' && Array.isArray(body.controles)"),
     source.indexOf('// --- Pose de la signature')
   );
   assert.ok(blocControles.length > 0, 'le bloc de contrôle groupé est présent');

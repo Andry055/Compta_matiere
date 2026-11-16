@@ -45,10 +45,12 @@ import {
   getStatutTransfertAffiche,
   libellesDirectionUtilisateur,
   libelleDeDirection,
+  statutTransfertBadge,
 } from "../lib/transferts";
 import {
   arriveesParDemande,
   arriveesParTransfert,
+  retirerMateriauxTransferes,
 } from "../lib/arriveesDirection";
 import { LigneSortie, transfertEnSortie } from "../lib/sortiesDirection";
 import {
@@ -183,12 +185,32 @@ export function MiniJournalDirection({ user }: MiniJournalDirectionProps) {
           .filter((t) => libelleDeDirection(t.direction, libellesDirection))
           .map(transfertEnSortie);
 
+        // Demandeur : l'onglet Sorties ne montre QUE les transferts validés
+        // partant de sa direction (même règle que la page Sorties), jamais les
+        // sorties de stock remises ni celles d'une autre direction.
         const sortiesPerimetreRemises =
-          sortiesBase === null ? null : [...sortiesBase, ...transfertsSorties];
+          user.role === "demandeur"
+            ? transfertsSorties
+            : sortiesBase === null
+              ? null
+              : [...sortiesBase, ...transfertsSorties];
+        const arriveesComposees = [
+          ...(entreesBase || []),
+          ...transfertsArrivees,
+          ...demandesValidees,
+        ];
+        // Un matériel déjà transféré (transfert validé partant de la
+        // direction) n'est plus une arrivée de cette direction.
         const entreesPerimetreDirection =
           entreesBase === null
             ? null
-            : [...entreesBase, ...transfertsArrivees, ...demandesValidees];
+            : user.role === "demandeur"
+              ? retirerMateriauxTransferes(
+                  arriveesComposees,
+                  transfertsValides,
+                  contexteArrivees
+                )
+              : arriveesComposees;
 
         // Aucune des deux sources n'a répondu : le registre ne peut pas être
         // affiché du tout, on remonte l'erreur (avec bouton « Réessayer »).
@@ -247,6 +269,7 @@ export function MiniJournalDirection({ user }: MiniJournalDirectionProps) {
     );
   }
 
+  const isDemandeur = user.role === "demandeur";
   const totalSorties = sorties.reduce((acc, s) => acc + montantSortie(s), 0);
   const totalArrivees = entrees.reduce((acc, e) => acc + montantEntree(e), 0);
   const canExport = user.role !== "demandeur";
@@ -271,17 +294,21 @@ export function MiniJournalDirection({ user }: MiniJournalDirectionProps) {
           Mini-journal — {directionUtilisateur}
         </CardTitle>
         <CardDescription>
-          Registre des arrivées de matériel et des sorties remises de votre direction
+          {isDemandeur
+            ? "Registre des arrivées de matériel et des transferts validés de votre direction"
+            : "Registre des arrivées de matériel et des sorties remises de votre direction"}
         </CardDescription>
       </CardHeader>
       <CardContent>
         <Tabs defaultValue="arrivees">
           <TabsList>
             <TabsTrigger value="arrivees">
-              Arrivées ({entrees.length})
+              Entrants ({entrees.length})
             </TabsTrigger>
             <TabsTrigger value="sorties">
-              Sorties ({sorties.length})
+              {isDemandeur
+                ? `Sortants (${sorties.length})`
+                : `Sorties (${sorties.length})`}
             </TabsTrigger>
           </TabsList>
 
@@ -374,7 +401,63 @@ export function MiniJournalDirection({ user }: MiniJournalDirectionProps) {
 
           {/* ── Sorties remises (base Strapi / Sorties) ──────────────────── */}
           <TabsContent value="sorties">
-            {sorties.length === 0 ? (
+            {isDemandeur ? (
+              sorties.length === 0 ? (
+                <p className="p-8 text-center text-sm text-muted-foreground">
+                  Aucun transfert validé ne part de votre direction.
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <Table>
+                    <TableCaption>
+                      {sorties.length} transfert{sorties.length > 1 ? "s" : ""}{" "}
+                      validé{sorties.length > 1 ? "s" : ""} partant de votre
+                      direction
+                    </TableCaption>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Référence</TableHead>
+                        <TableHead>Date transfert</TableHead>
+                        <TableHead>Direction d'origine</TableHead>
+                        <TableHead>Direction destinataire</TableHead>
+                        <TableHead>Matériel</TableHead>
+                        <TableHead className="text-right">Qté</TableHead>
+                        <TableHead>Statut</TableHead>
+                        <TableHead className="w-12" />
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {sorties.map((s) => (
+                        <TableRow key={s.documentId || s.id}>
+                          <TableCell>{s.reference}</TableCell>
+                          <TableCell>{s.dateSortie}</TableCell>
+                          <TableCell>{s.direction}</TableCell>
+                          <TableCell>{s.beneficiaire || "—"}</TableCell>
+                          <TableCell>{s.materiel}</TableCell>
+                          <TableCell className="text-right">
+                            {quantiteSortie(s)}
+                          </TableCell>
+                          <TableCell>
+                            <Badge className={statutTransfertBadge(s.statut)}>
+                              {s.statut}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>
+                            <button
+                              title="Voir détails"
+                              onClick={() => openDetail(s)}
+                              className="p-1.5 rounded text-primary hover:bg-primary/10 transition-colors"
+                            >
+                              <Eye className="h-4 w-4" />
+                            </button>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              )
+            ) : sorties.length === 0 ? (
               <p className="p-8 text-center text-sm text-muted-foreground">
                 Aucun matériel remis pour votre direction pour le moment.
               </p>

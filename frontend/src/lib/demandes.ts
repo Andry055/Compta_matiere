@@ -128,7 +128,7 @@ const JEAN = {
   demandeur: "Rakotoson Jean",
   direction: "Direction du Travail (DT)",
   service: "Direction du Travail (DT)",
-  fonction: "Chef de service",
+  fonction: "Responsable de service",
 };
 
 const seedDemandes: DemandeRecord[] = [

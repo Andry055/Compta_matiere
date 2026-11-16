@@ -958,7 +958,7 @@ export function MyRequests({
                         {
                           key: "fonction" as const,
                           label: "Fonction",
-                          placeholder: "Ex. Chef de service",
+                          placeholder: "Ex. Responsable de service",
                           maxLength: 150,
                         },
                         {

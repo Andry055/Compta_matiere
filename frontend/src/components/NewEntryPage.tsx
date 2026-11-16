@@ -131,8 +131,6 @@ export function NewEntryPage({ user, onClose, onCreated }: NewEntryPageProps) {
   const [directionId, setDirectionId] = useState("");
   const [serviceId, setServiceId] = useState("");
   const [depotParService, setDepotParService] = useState("");
-  const [chefService1, setChefService1] = useState("");
-  const [chefService2, setChefService2] = useState("");
 
   // Étape 2 — informations administratives (modèle « ORDRE D'ENTRÉE »)
   const [dateEntree, setDateEntree] = useState(new Date().toISOString().slice(0, 10));
@@ -221,8 +219,6 @@ export function NewEntryPage({ user, onClose, onCreated }: NewEntryPageProps) {
     setDirectionId(nouvelleDirection);
     setServiceId("");
     setDepotParService("");
-    setChefService1("");
-    setChefService2("");
   };
 
   // Responsables automatiques dès la sélection du Service
@@ -232,8 +228,6 @@ export function NewEntryPage({ user, onClose, onCreated }: NewEntryPageProps) {
     const dir = directions.find((d) => d.documentId === directionId);
     const responsables = responsablesDuService(svc, dir);
     setDepotParService(responsables.depositaire);
-    setChefService1(responsables.chefService1);
-    setChefService2(responsables.chefService2);
   }, [serviceId, directionId, services, directions]);
 
   // Contenu du QR Code : identifiant seul, jamais de données sensibles.
@@ -280,10 +274,6 @@ export function NewEntryPage({ user, onClose, onCreated }: NewEntryPageProps) {
         return "Veuillez sélectionner le Service (il dépend de la Direction).";
       if (!depotParService.trim())
         return "Le Dépositaire du service est requis (fiche du service à compléter).";
-      if (!chefService1.trim())
-        return "Le Chef de service 1 est requis (fiche du service à compléter).";
-      if (!chefService2.trim())
-        return "Le Chef de service 2 est requis (fiche du service à compléter).";
     }
     if (numeroEtape === 2) {
       if (!dateEntree) return "La date d'entrée est obligatoire.";
@@ -373,8 +363,6 @@ export function NewEntryPage({ user, onClose, onCreated }: NewEntryPageProps) {
     responsable: user?.name,
     brouillon,
     affectation_depositaire: depotParService || undefined,
-    affectation_chef_service_1: chefService1 || undefined,
-    affectation_chef_service_2: chefService2 || undefined,
     type_operation: typeOperation || undefined,
     bon_livraison: bonLivraison || undefined,
     date_bon_livraison: dateBonLivraison || undefined,
@@ -464,8 +452,6 @@ export function NewEntryPage({ user, onClose, onCreated }: NewEntryPageProps) {
     documents: documents.map((d) => ({ nom: d.nom, type: d.type })),
     affectations: {
       depositaire: depotParService,
-      chefService1,
-      chefService2,
     },
     qrToken: referenceCreee || undefined,
     total,
@@ -738,8 +724,6 @@ export function NewEntryPage({ user, onClose, onCreated }: NewEntryPageProps) {
 
           <div className="mt-8 grid gap-8 text-sm sm:grid-cols-3">
             <div><p className="font-semibold">Le comptable dépositaire</p><p className="mt-1 text-xs">{depotParService || "—"}</p><p className="mt-10 border-t border-slate-900 pt-2">Signature</p></div>
-            <div><p className="font-semibold">Chef de service 1</p><p className="mt-1 text-xs">{chefService1 || "—"}</p><p className="mt-10 border-t border-slate-900 pt-2">Signature</p></div>
-            <div><p className="font-semibold">Chef de service 2</p><p className="mt-1 text-xs">{chefService2 || "—"}</p><p className="mt-10 border-t border-slate-900 pt-2">Signature</p></div>
           </div>
         </article>
 
@@ -802,8 +786,6 @@ export function NewEntryPage({ user, onClose, onCreated }: NewEntryPageProps) {
       valeur: depotParService || nomService,
       done: false,
     },
-    { label: SIGNATURE_ROLE_LABELS.chefService1, valeur: chefService1, done: false },
-    { label: SIGNATURE_ROLE_LABELS.chefService2, valeur: chefService2, done: false },
   ];
 
   return (
@@ -966,28 +948,6 @@ export function NewEntryPage({ user, onClose, onCreated }: NewEntryPageProps) {
                               value={depotParService}
                               onChange={(e) => setDepotParService(e.target.value)}
                               placeholder="Dépositaire du service"
-                            />
-                          </div>
-                          <div>
-                            <label className={labelClass}>
-                              {SIGNATURE_ROLE_LABELS.chefService1}
-                            </label>
-                            <input
-                              className={inputClass}
-                              value={chefService1}
-                              onChange={(e) => setChefService1(e.target.value)}
-                              placeholder="Chef de service 1"
-                            />
-                          </div>
-                          <div>
-                            <label className={labelClass}>
-                              {SIGNATURE_ROLE_LABELS.chefService2}
-                            </label>
-                            <input
-                              className={inputClass}
-                              value={chefService2}
-                              onChange={(e) => setChefService2(e.target.value)}
-                              placeholder="Chef de service 2"
                             />
                           </div>
                         </div>
@@ -1376,8 +1336,6 @@ export function NewEntryPage({ user, onClose, onCreated }: NewEntryPageProps) {
                             ["DIRECTION", nomDirection],
                             ["SERVICE", nomService],
                             [SIGNATURE_ROLE_LABELS.depositaire, depotParService],
-                            [SIGNATURE_ROLE_LABELS.chefService1, chefService1],
-                            [SIGNATURE_ROLE_LABELS.chefService2, chefService2],
                             ["FOURNISSEUR", nomFournisseur],
                             ["DATE D'ENTRÉE", dateEntreeFormatee],
                           ].map(([label, valeur]) => (
@@ -1436,10 +1394,9 @@ export function NewEntryPage({ user, onClose, onCreated }: NewEntryPageProps) {
                       </div>
 
                       <Message variant="info" size="sm" icon={Info}>
-                        L'entrée démarre « En attente » (0/3). Elle n'est VALIDÉE
-                        qu'après les 3 validations obligatoires du service :
-                        Dépositaire → Chef de service 1 → Chef de service 2. Vous
-                        ne pouvez jamais signer à la place d'un responsable.
+                        L'entrée démarre « En attente ». Elle n'est VALIDÉE
+                        qu'après la signature du Dépositaire du service. Vous ne
+                        pouvez jamais signer à la place d'un responsable.
                       </Message>
 
                       <div className="flex flex-col sm:flex-row flex-wrap gap-2">
@@ -1574,18 +1531,6 @@ export function NewEntryPage({ user, onClose, onCreated }: NewEntryPageProps) {
                     <span className="text-muted-foreground">Dépositaire</span>
                     <span className="text-card-foreground text-right">
                       {depotParService || "—"}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-muted-foreground">Chef de service 1</span>
-                    <span className="text-card-foreground text-right">
-                      {chefService1 || "—"}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-muted-foreground">Chef de service 2</span>
-                    <span className="text-card-foreground text-right">
-                      {chefService2 || "—"}
                     </span>
                   </div>
                 </div>

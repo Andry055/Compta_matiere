@@ -30,8 +30,6 @@ export const entreeValide1: EntreeRecord = {
   ],
   signatures: {
     depositaire: "2026-01-15T10:15:00",
-    chefService1: "2026-01-15T11:05:00",
-    chefService2: "2026-01-15T14:30:00",
   },
   statutServeur: "validee",
 };
@@ -55,8 +53,6 @@ export const entreeValide2: EntreeRecord = {
   ],
   signatures: {
     depositaire: "2026-01-20T09:00:00",
-    chefService1: "2026-01-20T10:00:00",
-    chefService2: "2026-01-20T11:00:00",
   },
   statutServeur: "validee",
 };
@@ -80,8 +76,6 @@ export const entreeValide3: EntreeRecord = {
   ],
   signatures: {
     depositaire: "2026-02-01T14:00:00",
-    chefService1: "2026-02-01T15:00:00",
-    chefService2: "2026-02-01T16:00:00",
   },
   statutServeur: "validee",
 };
@@ -106,8 +100,6 @@ export const entreeValide4: EntreeRecord = {
   ],
   signatures: {
     depositaire: "2026-02-10T10:00:00",
-    chefService1: "2026-02-10T11:00:00",
-    chefService2: "2026-02-10T12:00:00",
   },
   statutServeur: "validee",
 };
@@ -177,7 +169,6 @@ export const entreeVerifiee1: EntreeRecord = {
   ],
   signatures: {
     depositaire: "2026-02-25T10:00:00",
-    chefService1: "2026-02-25T11:00:00",
   },
   statutServeur: "verifiee",
 };

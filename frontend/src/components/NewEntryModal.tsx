@@ -218,7 +218,7 @@ export function NewEntryModal({ open, user, onClose, onCreated }: NewEntryModalP
             </h3>
             <p className="text-sm text-muted-foreground mt-1">
               Modèle « Ordre d'entrée » — la validation requiert 3 signatures
-              (Dépositaire, Chef de service 1, Chef de service 2).
+              (Dépositaire).
             </p>
           </div>
           <button
@@ -536,7 +536,7 @@ export function NewEntryModal({ open, user, onClose, onCreated }: NewEntryModalP
               <Message variant="info" size="sm" icon={CheckCircle2}>
                 L'entrée sera enregistrée avec le statut « En attente » (0/3
                 signatures). Elle ne sera VALIDÉE qu'après les 3 signatures
-                obligatoires : Dépositaire, Chef de service 1, Chef de service 2.
+                obligatoire : Dépositaire.
               </Message>
             </div>
           )}

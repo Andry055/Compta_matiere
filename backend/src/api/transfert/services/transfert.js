@@ -3,9 +3,9 @@
 /**
  * transfert service
  *
- * Le circuit actuel est validé à trois signatures (responsable, dépositaire,
- * logistique). Les anciens transferts avec chefs de service conservent leur
- * circuit historique à quatre signatures.
+ * Le circuit est validé à trois signatures (responsable, dépositaire,
+ * logistique). Les anciens rôles de validation intermédiaire ont
+ * été supprimés.
  *
  * NB : la création passe par le contrôleur `createComplete` (jamais par un
  * create nu) : les drapeaux de signature y sont toujours initialisés à
@@ -20,15 +20,10 @@ const SIGNATURE_FIELDS = [
   'statut',
   'responsable_transfert',
   'depositaire',
-  'chef_service_1',
-  'chef_service_2',
+  'logistique',
   'responsable_transfert_signed',
   'depositaire_signed',
   'logistique_signed',
-  'chef_service_1_signed',
-  'chef_service_2_signed',
-  'date_signature_chef_service_1',
-  'date_signature_chef_service_2',
 ];
 
 module.exports = createCoreService(TRANSFERT_UID, ({ strapi }) => ({

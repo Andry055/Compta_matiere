@@ -1,7 +1,7 @@
 'use strict';
 
 const Database = require('better-sqlite3');
-const db = new Database('.tmp/data.db', { readonly: true });
+const db = new Database(require('path').join(__dirname, '../../.tmp/data.db'), { readonly: true });
 
 console.log('=== SCHEMA notification_outboxes ===');
 const schema = db.prepare(

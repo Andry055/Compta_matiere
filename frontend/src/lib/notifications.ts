@@ -59,6 +59,13 @@ export interface AppNotification {
    * sortie dans l'espace Distribution.
    */
   sortieDocumentId?: string;
+  /**
+   * Transfert concerné (documentId serveur ou référence). Présent, le clic
+   * sur la notification ouvre DIRECTEMENT la fiche de ce transfert au lieu de
+   * la seule liste « Transferts ».
+   */
+  transfertDocumentId?: string;
+  transfertReference?: string;
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -127,7 +134,8 @@ export function pushRealtimeNotification(
   targetRole?: AppRole,
   demandeDocumentId?: string,
   sortieDocumentId?: string,
-  direction?: string
+  direction?: string,
+  transfert?: { documentId?: string; reference?: string }
 ): boolean {
   const notifs = readAll();
   const notificationId = id || `realtime-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -144,6 +152,8 @@ export function pushRealtimeNotification(
     demandeDocumentId,
     sortieDocumentId,
     direction,
+    transfertDocumentId: transfert?.documentId,
+    transfertReference: transfert?.reference,
   });
   // Garde-fou : on conserve les 50 plus récentes.
   writeAll(notifs.slice(0, 50));

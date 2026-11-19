@@ -59,6 +59,16 @@ export interface DocumentRef {
   type: string;
 }
 
+/** Pièce jointe persistée sur un ordre de sortie (champ media
+ *  `pieces_jointes`). `url` est déjà normalisée (absolue) par `mapSortie`. */
+export interface PieceJointeSortie {
+  id?: number;
+  nom: string;
+  url: string;
+  mime?: string;
+  taille?: number;
+}
+
 /** Ligne matérielle d'une entrée (tableau « ORDRE D'ENTRÉE ») */
 export interface EntreeLigne {
   numeroOrdre: number;
@@ -90,8 +100,6 @@ export interface EntreeLigne {
    *  (null = pas encore contrôlé). Persisté sur entree-ligne depuis l'Étape 1
    *  et rempli par la signature chef_service_1 groupée (Étape 2). */
   etat?: "neuf" | "bon" | "moyen" | "defaillant" | null;
-  /** Conformité constatée (null = pas encore contrôlé). */
-  conforme?: boolean | null;
   /** documentId de la fiche matériel RATTACHÉE à cette ligne : la relation
    *  entree_ligne → material est posée DÈS LA SAISIE après confirmation du
    *  rapprochement (ou à la création de la nouvelle fiche). */
@@ -167,6 +175,11 @@ export interface EntreeRecord {
   service: string;
   statut: StatutEntree;
   responsable: string;
+  /**
+   * Demandeur enregistré sur l'entrée (relation `entrees.demandeur`,
+   * table de base Arrivée Matériel). Affiché dans le mini-journal admin.
+   */
+  demandeur?: string;
   documents: DocumentRef[];
   /**
    * Validation à trois signatures (Dépositaire, Chef de service 1,
@@ -292,7 +305,15 @@ export interface SortieRecord {
   /** true quand le stock a bien été débité (une seule fois, côté serveur). */
   stockImpacte?: boolean;
   justificatif: string;
+  /** Observation libre saisie sur l'ordre (colonne `observations` de sorties). */
+  observations?: string;
   documents: DocumentRef[];
+  /** Pièces jointes (PDF, images) rattachées à l'ordre — absentes des
+   *  relevés légers qui ne peuplent pas le champ. */
+  piecesJointes?: PieceJointeSortie[];
+  /** id NUMÉRIQUE Strapi : cible `refId` de POST /api/upload pour rattacher
+   *  une pièce jointe (le documentId ne relie aucun fichier). */
+  idNumerique?: number;
   /** Lignes de l'ordre — présentes uniquement quand le serveur les peuple
    *  (fetchAllSortiesOrThrow). Absentes pour les relevés légers. */
   lignes?: SortieLigne[];
@@ -320,8 +341,8 @@ export function splitDepartement(dept: string): {
 /** Libellés des rôles de validation — terme réglementaire : Dépositaire par service */
 export const SIGNATURE_ROLE_LABELS = {
   depositaire: "Dépositaire par service",
-  chefService1: "Chef de service 1",
-  chefService2: "Chef de service 2",
+  chefService1: "Magasinier",
+  chefService2: "Chef logistique",
 } as const;
 
 /** Les trois validations obligatoires d'une entrée (dans l'ordre du workflow) */

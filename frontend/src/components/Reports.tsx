@@ -10,7 +10,6 @@ import {
   splitDepartementDemandeur,
 } from "../lib/demandes"
 import {
-  entreeRecords,
   sortiesPerimetre,
   entreesPerimetre,
   getStatutEntreeAffiche,
@@ -26,6 +25,11 @@ import {
   fetchRapportStatistiques,
   type RapportStatistiques,
 } from "../lib/reddition"
+import {
+  genererExcelTableau,
+  genererPdfTableau,
+  type TableauExport,
+} from "../lib/exportsTableau"
 
 interface ReportData {
   id: string;
@@ -444,7 +448,7 @@ function buildBaseRows(
   reportId: string | null,
   demandes: ReturnType<typeof getDemandesForUser>,
   sorties: ReturnType<typeof sortiesPerimetre>,
-  entrees: EntreeRecord[] = entreeRecords
+  entrees: EntreeRecord[] = []
 ): DemandeurReportRow[] {
   switch (reportId) {
     case "mes-demandes":
@@ -664,55 +668,103 @@ function DemandeurReports({ user }: { user?: User }) {
 
   const activeReportDef = DEMANDEUR_REPORTS.find((r) => r.id === activeReport);
 
-  const exportCsv = (reportId?: string) => {
-    const id = reportId || activeReport;
-    if (!id) return;
-    const target = DEMANDEUR_REPORTS.find((r) => r.id === id);
-    const rowsToExport = reportId
-      ? applyReportFilters(
-          buildBaseRows(reportId, demandes, sorties, mesEntrees),
-          filterOptions
-        )
-      : rows;
-    if (!target) return;
-    const headers = [
-      "Reference",
-      "Date",
-      "Materiel",
-      "Categorie",
-      "Quantite",
-      "Direction",
-      "Service",
-      "Beneficiaire",
-      "Priorite",
-      "Statut",
-    ];
-    const lines = rowsToExport.map((row) =>
-      [
+  /**
+   * Tableau à exporter pour un rapport donné. Les lignes proviennent des
+   * données serveur (demandes / sorties / entrées du périmètre), filtrées par
+   * les mêmes filtres que l'aperçu : PDF et Excel restent donc fidèles à
+   * l'écran et à la base.
+   */
+  const construireTableauExport = (
+    reportId: string | null
+  ): TableauExport | null => {
+    if (!reportId) return null;
+    const target = DEMANDEUR_REPORTS.find((r) => r.id === reportId);
+    if (!target) return null;
+
+    const dateEdition = formatDateCourt(new Date().toISOString().slice(0, 10));
+
+    if (reportId === "statistiques") {
+      return {
+        titre: target.name,
+        sousTitre: `Synthese du perimetre — editee le ${dateEdition}`,
+        colonnes: ["Indicateur", "Valeur"],
+        lignes: [
+          ["Mes demandes", demandes.length],
+          [
+            "Demandes en attente",
+            demandes.filter((d) => d.statut === "En attente").length,
+          ],
+          [
+            "Demandes validees",
+            demandes.filter(
+              (d) => d.statut === "Validée" || d.statut === "Sortie effectuée"
+            ).length,
+          ],
+          ["Sorties de mon service", sorties.length],
+          [
+            "Sorties effectuees",
+            sorties.filter((s) => s.statut === "Sortie effectuée").length,
+          ],
+          ["Entrees accessibles", mesEntrees.length],
+        ],
+        nomFichier: `${target.id}_${new Date().toISOString().slice(0, 10)}`,
+      };
+    }
+
+    const rowsToExport = applyReportFilters(
+      buildBaseRows(reportId, demandes, sorties, mesEntrees),
+      filterOptions
+    );
+    const avecType = reportId === "mouvements-service";
+    return {
+      titre: target.name,
+      sousTitre: `${rowsToExport.length} ligne(s) — edite le ${dateEdition}`,
+      colonnes: [
+        "Référence",
+        ...(avecType ? ["Type"] : []),
+        "Date",
+        "Matériel",
+        "Catégorie",
+        "Quantité",
+        "Direction",
+        "Service",
+        "Bénéficiaire",
+        "Priorité",
+        "Statut",
+      ],
+      lignes: rowsToExport.map((row) => [
         row.reference,
-        row.date,
-        `"${row.materiel}"`,
+        ...(avecType ? [row.type || "—"] : []),
+        formatDateCourt(row.date),
+        row.materiel,
         row.categorie,
         row.quantite,
         row.direction,
-        `"${row.service}"`,
-        `"${row.beneficiaire || ""}"`,
-        row.priorite || "",
+        row.service,
+        row.beneficiaire || "—",
+        row.priorite || "—",
         row.statut,
-      ].join(",")
-    );
-    const csv =
-      "data:text/csv;charset=utf-8," +
-      encodeURIComponent([headers.join(","), ...lines].join("\n"));
-    const link = document.createElement("a");
-    link.setAttribute("href", csv);
-    link.setAttribute(
-      "download",
-      `${target.id}_${new Date().toISOString().slice(0, 10)}.csv`
-    );
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+      ]),
+      nomFichier: `${target.id}_${new Date().toISOString().slice(0, 10)}`,
+    };
+  };
+
+  const exporterPdf = (reportId?: string) => {
+    const tableau = construireTableauExport(reportId || activeReport);
+    if (!tableau) return;
+    try {
+      genererPdfTableau(tableau);
+    } catch (error) {
+      console.error("Erreur lors de l'export PDF du rapport", error);
+    }
+  };
+
+  const exporterExcel = (reportId?: string) => {
+    const tableau = construireTableauExport(reportId || activeReport);
+    if (!tableau) return;
+    genererExcelTableau(tableau).catch((error) => {
+      console.error("Erreur lors de l'export Excel du rapport", error);
+    });
   };
 
   const resetFilters = () => {
@@ -741,7 +793,7 @@ function DemandeurReports({ user }: { user?: User }) {
     },
     {
       label: "Entrées accessibles",
-      value: entreeRecords.length,
+      value: mesEntrees.length,
       icon: ArrowDownToLine,
       iconClass:
         "bg-cyan-100 text-cyan-600 rounded-lg dark:bg-cyan-900/30 dark:text-cyan-400",
@@ -963,20 +1015,17 @@ function DemandeurReports({ user }: { user?: User }) {
                     Consulter
                   </button>
                   <button
-                    onClick={() => {
-                      setActiveReport(report.id);
-                      setTimeout(() => window.print(), 300);
-                    }}
+                    onClick={() => exporterPdf(report.id)}
                     className="inline-flex items-center gap-1 px-2 py-1.5 text-xs border border-border rounded-lg hover:bg-muted transition-colors"
-                    title="Exporter en PDF (impression)"
+                    title="Télécharger le rapport en PDF"
                   >
                     <Printer className="h-3.5 w-3.5" />
                     PDF
                   </button>
                   <button
-                    onClick={() => exportCsv(report.id)}
+                    onClick={() => exporterExcel(report.id)}
                     className="inline-flex items-center gap-1 px-2 py-1.5 text-xs border border-border rounded-lg hover:bg-muted transition-colors"
-                    title="Exporter en Excel (CSV)"
+                    title="Télécharger le rapport en Excel (.xlsx)"
                   >
                     <Download className="h-3.5 w-3.5" />
                     Excel
@@ -1039,7 +1088,7 @@ function DemandeurReports({ user }: { user?: User }) {
                         (s) => s.statut === "Sortie effectuée"
                       ).length,
                     },
-                    { label: "Entrées accessibles", value: entreeRecords.length },
+                    { label: "Entrées accessibles", value: mesEntrees.length },
                   ].map((item) => (
                     <div
                       key={item.label}
@@ -1128,14 +1177,14 @@ function DemandeurReports({ user }: { user?: User }) {
               </button>
               <div className="flex-1" />
               <button
-                onClick={() => window.print()}
+                onClick={() => exporterPdf()}
                 className="inline-flex items-center gap-2 px-4 py-2 text-sm border border-border rounded-lg hover:bg-muted transition-colors"
               >
                 <Printer className="h-4 w-4" />
                 Exporter PDF
               </button>
               <button
-                onClick={exportCsv}
+                onClick={() => exporterExcel()}
                 className="inline-flex items-center gap-2 px-4 py-2 text-sm bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors"
               >
                 <Download className="h-4 w-4" />

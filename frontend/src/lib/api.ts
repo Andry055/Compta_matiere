@@ -8,12 +8,25 @@ import {
   EntreeLigne,
   ENTREE_ADMIN_VIDE,
   DocumentRef,
+  PieceJointeSortie,
 } from "./movements";
 import {
   TransfertCleValidation,
   TransfertRecord,
   NouveauTransfert,
 } from "./transferts";
+import { NOMENCLATURES } from "./nomenclature";
+
+/** Libellé de la classe de nomenclature (« 05 » → « Matériel, véhicules et
+ *  informatique »), utilisé comme ESPÈCE quand la ligne n'en porte pas :
+ *  l'espèce n'est pas saisie pour toutes les pièces, alors que le code de
+ *  nomenclature est TOUJOURS enregistré (ligne ou fiche matériel). */
+export function libelleEspeceNomenclature(
+  code: string | null | undefined
+): string {
+  if (!code) return "";
+  return NOMENCLATURES.find((n) => n.code === code)?.libelle || "";
+}
 
 // URL du backend Strapi (définie dans .env : VITE_API_URL)
 export const API_URL =
@@ -288,6 +301,10 @@ interface StrapiEntity {
   date_signature_logistique?: string | null;
   stock_impacte?: boolean | null;
   date_remise?: string | null;
+  /** Date de remise posée par le module « Remise au détenteur »
+   *  (`remises_detenteurs.date_remise`) ; `date_remise` n'est renseignée que
+   *  par l'ancien circuit de remise. */
+  remise_detenteur_date?: string | null;
   detenteur_nom?: string | null;
   detenteur_fonction?: string | null;
   /** Mandataire mandaté par le détenteur pour retirer le matériel (optionnel). */
@@ -300,6 +317,21 @@ interface StrapiEntity {
   fournisseur?: { nom?: string | null } | null;
   direction?: { documentId?: string | null; nom_direction?: string | null } | null;
   service?: { nom_service?: string | null } | null;
+  /** Pièces jointes d'un ordre de sortie (champ media `pieces_jointes`),
+   *  peuplées uniquement si le client demande `populate[pieces_jointes]`. */
+  pieces_jointes?: Array<{
+    id?: number;
+    name?: string | null;
+    url?: string | null;
+    mime?: string | null;
+    size?: number | null;
+  }> | null;
+  /** Demandeur de l'entrée (relation `entrees.demandeur`, utilisateur Strapi). */
+  demandeur?: {
+    username?: string | null;
+    email?: string | null;
+    department?: string | null;
+  } | null;
   demande?: {
     id?: number;
     demandeur?: { nom?: string | null; prenom?: string | null } | null;
@@ -434,17 +466,22 @@ function mapEntree(row: StrapiEntity & StrapiEntreeChamps): EntreeRecord {
     reference: l.reference || "",
     numero: l.numero || l.reference || "",
     designation: l.designation || l.materiel?.designation || "—",
-    espece: l.espece || l.materiel?.categorie?.nom || "—",
+    espece:
+      l.espece ||
+      l.materiel?.categorie?.nom ||
+      libelleEspeceNomenclature(l.nomenclature || l.materiel?.nomenclature) ||
+      "—",
     unite: l.unite || "unité",
     quantite: Number(l.quantite) || 0,
     prixUnitaire: Number(l.valeur_unitaire) || 0,
     montant: Number(l.montant) || 0,
-    nomenclature: l.nomenclature || "",
+    // Nomenclature : celle de la ligne d'entrée, sinon celle de la fiche
+    // matériel rattachée (champ scalaire peuplé par /api/entrees).
+    nomenclature: l.nomenclature || l.materiel?.nomenclature || "",
     pieceJustificative: l.piece_justificative || "",
     observation: l.observations || "",
     // Étape 2 du flux « Arrivée matériel » : contrôle magasinier persisté.
     etat: (l.etat as EntreeLigne["etat"]) ?? null,
-    conforme: l.conforme ?? null,
     // Fiche matériel rattachée à la ligne : reprise du lien après rechargement
     // (l'écran ne re-propose pas un rapprochement déjà tranché).
     materielId: l.materiel?.documentId || undefined,
@@ -467,6 +504,13 @@ function mapEntree(row: StrapiEntity & StrapiEntreeChamps): EntreeRecord {
     service: row.service?.nom_service || "—",
     statut: STATUTS_ENTREE_API[row.statut || ""] || "En attente",
     responsable: row.responsable || "—",
+    // Demandeur de l'entrée : nom d'utilisateur en base, sinon e-mail, sinon
+    // le responsable saisi à la création.
+    demandeur:
+      row.demandeur?.username ||
+      row.demandeur?.email ||
+      row.responsable ||
+      "—",
     documents,
     signatures: {
       depositaire: row.depositaire_signed ? row.date_signature_depositaire || today() : undefined,
@@ -524,11 +568,21 @@ function mapSortie(row: StrapiEntity): SortieRecord {
         .filter((value): value is string => !!value)
     )
   );
-  const demandeur = row.demande?.demandeur
+  const demandeurRelation = row.demande?.demandeur
     ? [row.demande.demandeur.prenom, row.demande.demandeur.nom]
         .filter(Boolean)
         .join(" ")
-    : undefined;
+        .trim()
+    : "";
+  // Fallback sur le nom dénormalisé de la demande (toujours présent quand le
+  // demandeur est connu), pour afficher/grouper même si la relation user n'est
+  // pas peuplée dans la réponse.
+  const demandeur =
+    demandeurRelation ||
+    (typeof row.demande?.demandeur_nom === "string"
+      ? row.demande.demandeur_nom.trim()
+      : "") ||
+    undefined;
 
   return {
     id: row.documentId || String(row.id),
@@ -565,12 +619,48 @@ function mapSortie(row: StrapiEntity): SortieRecord {
     dateSignatureMagasinier: row.date_signature_magasinier || undefined,
     dateSignatureDepositaire: row.date_signature_depositaire || undefined,
     dateSignatureLogistique: row.date_signature_logistique || undefined,
-    dateRemise: row.date_remise || undefined,
-    detenteurNom: row.detenteur_nom || undefined,
-    detenteurFonction: row.detenteur_fonction || undefined,
+    dateRemise:
+      row.date_remise || row.remise_detenteur_date || undefined,
+    // Détenteur : la remise (`sorties`) fait foi ; à défaut, la demande
+    // d'origine (détenteur déclaré, sinon détenteur de la ligne matériel), et
+    // enfin le demandeur. Sans ces relais, le garde-réception du bon de sortie
+    // sortait avec « Nom : — » alors que la base sait qui reçoit le matériel.
+    detenteurNom:
+      row.detenteur_nom ||
+      row.demande?.detenteur_nom ||
+      // Détenteur déclaré sur la ligne de demande correspondant au matériel.
+      lignes
+        .map((l) =>
+          detenteurParMateriel.get(
+            (l.designation || l.materiel?.designation || "").toLowerCase()
+          )
+        )
+        .find((d) => !!d) ||
+      demandeur ||
+      undefined,
+    detenteurFonction:
+      row.detenteur_fonction ||
+      row.demande?.detenteur_fonction ||
+      undefined,
     mandataireNom: row.mandataire_nom || undefined,
     stockImpacte: row.stock_impacte === true,
     justificatif: row.justificatif || "—",
+    observations: row.observations || undefined,
+    // Dossier de sortie : pièces jointes (PDF, images) rattachées à l'ordre.
+    // Les URL sont normalisées (absolues) et un fichier sans URL est ignoré :
+    // jamais de lien mort dans le panneau « Dossier ».
+    piecesJointes: (row.pieces_jointes ?? [])
+      .map((f) => ({
+        id: f.id,
+        nom: f.name || `Pièce jointe ${f.id ?? ""}`.trim(),
+        url: urlMediaAffichable(f.url),
+        mime: f.mime || undefined,
+        taille: typeof f.size === "number" ? f.size : undefined,
+      }))
+      .filter((p) => !!p.url),
+    // id NUMÉRIQUE Strapi : `refId` attendu par POST /api/upload pour
+    // rattacher une pièce jointe au champ media `pieces_jointes`.
+    idNumerique: Number(row.id) || undefined,
     documents: row.justificatif
       ? [{ nom: row.justificatif, type: "Justificatif de sortie" }]
       : [],
@@ -672,6 +762,9 @@ export async function fetchEntreesDetail(): Promise<
           fournisseur: true,
           direction: true,
           service: true,
+          // Demandeur de l'entrée (base Arrivée Matériel) : colonne du
+          // mini-journal admin.
+          demandeur: true,
           lignes: {
             // `photos` : champ media des lignes — sans lui, les pièces jointes
             // par le magasinier disparaissent de l'écran après rechargement.
@@ -724,6 +817,7 @@ export async function fetchEntreeParId(
         fournisseur: true,
         direction: true,
         service: true,
+        demandeur: true,
         lignes: {
           populate: {
             materiel: { populate: ["categorie"] },
@@ -955,7 +1049,6 @@ export interface ControleLignePayload {
   /** Numéro d'ordre de la ligne dans l'entrée (1-based). */
   numero_ordre: number;
   etat: "neuf" | "bon" | "moyen" | "defaillant";
-  conforme: boolean;
   /** Motif de réserve / remarque — repris dans observations de entree-ligne. */
   observations?: string;
 }
@@ -973,6 +1066,31 @@ export async function signerEntree(
 ): Promise<EntreeRecord> {
   const { data } = await api.post(`/api/entrees/${documentId}/sign`, {
     data: { role, ...(controles ? { controles } : {}) },
+  });
+  return mapEntree(data.data);
+}
+
+/** Article livré saisi par le magasinier quand la pièce n'a aucune ligne. */
+export interface LigneEntreeAjoutPayload {
+  designation: string;
+  quantite: number;
+  valeur_unitaire: number;
+  unite?: string;
+  nomenclature?: string;
+}
+
+/**
+ * Ajoute les articles d'une entrée qui n'en a AUCUN (pièce reçue sans saisie
+ * préalable). Le serveur refuse toute entrée déjà pourvue : cet appel ne sert
+ * qu'à rendre une pièce vide contrôlable, jamais à modifier des lignes
+ * existantes.
+ */
+export async function ajouterLignesEntree(
+  documentId: string,
+  lignes: LigneEntreeAjoutPayload[]
+): Promise<EntreeRecord> {
+  const { data } = await api.post(`/api/entrees/${documentId}/lignes`, {
+    data: { lignes },
   });
   return mapEntree(data.data);
 }
@@ -1092,6 +1210,46 @@ export async function uploadPhotosMateriel(
     dataUrls,
     `materiel-${materielRefId}`
   );
+}
+
+/** UID du content-type « sortie » : cible du champ media `pieces_jointes`. */
+export const SORTIE_UID = "api::sortie.sortie";
+
+/**
+ * Pièces jointes d'un ordre de sortie (PDF, images) — même plugin d'upload
+ * NATIF de Strapi que les photos : `ref`/`refId`/`field`, aucune route maison.
+ * `sortieRefId` = id NUMÉRIQUE de la sortie (`SortieRecord.idNumerique`).
+ */
+export async function uploadPiecesJointesSortie(
+  sortieRefId: string | number,
+  fichiers: File[]
+): Promise<PieceJointeSortie[]> {
+  if (!sortieRefId || fichiers.length === 0) return [];
+
+  const forme = new FormData();
+  for (const fichier of fichiers) forme.append("files", fichier);
+  forme.append("ref", SORTIE_UID);
+  forme.append("refId", String(sortieRefId));
+  forme.append("field", "pieces_jointes");
+
+  // multipart : ne PAS fixer Content-Type (axios ajoute la boundary).
+  const { data } = await api.post("/api/upload", forme, { timeout: 30000 });
+  const retournes: Array<{
+    id?: number;
+    name?: string;
+    url?: string;
+    mime?: string;
+    size?: number;
+  }> = Array.isArray(data) ? data : Array.isArray(data?.files) ? data.files : [];
+  return retournes
+    .map((f) => ({
+      id: f?.id,
+      nom: f?.name || `Pièce jointe ${f?.id ?? ""}`.trim(),
+      url: urlMediaAffichable(f?.url),
+      mime: f?.mime || undefined,
+      taille: typeof f?.size === "number" ? f.size : undefined,
+    }))
+    .filter((p) => !!p.url);
 }
 
 /**
@@ -1654,6 +1812,7 @@ export async function fetchSorties(): Promise<SortieRecord[] | null> {
         populate: {
           direction: true,
           service: true,
+          pieces_jointes: true,
           demande: {
             populate: {
               demandeur: true,
@@ -1692,6 +1851,7 @@ export async function fetchSortieParDocumentId(
         populate: {
           direction: true,
           service: true,
+          pieces_jointes: true,
           demande: {
             populate: {
               demandeur: true,
@@ -1726,6 +1886,7 @@ export async function fetchSortiesAvecOptions(options: {
         populate: options.populate ?? {
           direction: true,
           service: true,
+          pieces_jointes: true,
           demande: { populate: ["demandeur"] },
           lignes: {
             populate: { materiel: { populate: ["categorie"] } },
@@ -1767,6 +1928,7 @@ export async function fetchSortiesEnAttente(): Promise<SortieRecord[] | null> {
           populate: {
             direction: true,
             service: true,
+            pieces_jointes: true,
             demande: { populate: ["demandeur"] },
             lignes: {
               populate: { materiel: { populate: ["categorie"] } },
@@ -1872,6 +2034,7 @@ export async function fetchAllSortiesOrThrow(): Promise<SortieRecord[]> {
         populate: {
           direction: true,
           service: true,
+          pieces_jointes: true,
           demande: {
             populate: {
               demandeur: true,
@@ -2357,6 +2520,33 @@ function mapStatut(statut?: string): OrgEmployee["status"] {
  * Récupère l'organigramme complet (directions -> services -> employés)
  * depuis le backend Strapi.
  */
+/** Données saisies dans la modale « Nouvelle Direction ». */
+export interface NouvelleDirectionPayload {
+  nom_direction: string;
+  abreviation?: string;
+  description?: string;
+  directeur?: string;
+  directeur_email?: string;
+  localisation?: string;
+  services?: Array<{
+    nom_service: string;
+    responsable?: string;
+    responsable_email?: string;
+    description?: string;
+    localisation?: string;
+  }>;
+}
+
+/**
+ * Crée une direction (et ses services) dans la base.
+ * L'action backend est réservée au rôle admin ; elle écrit en statut publié.
+ */
+export async function createDirection(
+  payload: NouvelleDirectionPayload
+): Promise<void> {
+  await api.post("/api/directions/create-direction", { data: payload });
+}
+
 export async function fetchOrganisation(): Promise<OrgDirection[]> {
   const { data } = await api.get("/api/directions", {
     params: {
@@ -2485,6 +2675,17 @@ export interface MouvementPiece {
   lignes: MouvementLigne[];
 }
 
+/** Statuts de trace repris de la table `mouvements`, sans regroupement
+ *  abusif : « en_preparation » reste « En préparation », etc. */
+export type StatutMouvement =
+  | "Brouillon"
+  | "En attente"
+  | "En préparation"
+  | "Vérifiée"
+  | "Validé"
+  | "Sortie effectuée"
+  | "Annulé";
+
 /** Un mouvement tel que l'affiche l'écran « Mouvements ». */
 export interface MouvementRecord {
   /** Id numérique Strapi (clé React stable). */
@@ -2501,7 +2702,8 @@ export interface MouvementRecord {
   date: string;
   /** HH:MM — heure de création de la trace (vide si inconnue). */
   heure: string;
-  statut: "Validé" | "En attente" | "Annulé";
+  /** Libellé fidèle au statut enregistré sur la trace (base `mouvements`). */
+  statut: StatutMouvement;
   action: string;
   quantite: number;
   observations: string;
@@ -2510,12 +2712,18 @@ export interface MouvementRecord {
   piece?: MouvementPiece;
 }
 
-/** Statuts serveur → libellés de l'écran (3 états seulement). */
+/** Statuts serveur → libellés de l'écran. Chaque valeur de la base est
+ *  restituée telle quelle : aucune étape n'est fondue dans « En attente ». */
 const STATUTS_MOUVEMENT: Record<string, MouvementRecord["statut"]> = {
+  brouillon: "Brouillon",
+  en_attente: "En attente",
+  en_preparation: "En préparation",
+  verifiee: "Vérifiée",
   validee: "Validé",
-  sortie_effectuee: "Validé",
+  sortie_effectuee: "Sortie effectuée",
   rejetee: "Annulé",
   annulee: "Annulé",
+  demandee: "En attente",
 };
 
 function nomDirectionMouvement(

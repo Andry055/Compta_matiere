@@ -161,7 +161,7 @@ export interface SortieMateriel {
 //   Étape 1 — Dépositaire comptable : saisie du bon de livraison et des
 //             articles (nomenclature, désignation, quantités, prix).
 //   Étape 2 — Magasinier : BL et articles en lecture seule ; il vérifie
-//             lui-même l'état et la conformité de chaque article puis
+//             lui-même l'état de chaque article puis
 //             certifie la réception physique.
 //   Étape 3 — Dépositaire comptable : enregistrement au journal (écriture
 //             générée avec numéro d'ordre automatique).
@@ -197,7 +197,6 @@ export interface BonLivraisonArticle {
 export interface ControleArticle {
   articleId: string;
   etat: EtatConstate;
-  conforme: boolean;
   remarque: string;
   /** Photos prises par le magasinier lors du contrôle physique (Data URLs
    *  compressées). Preuves attachées à l'article, reprises dans le PV. */
@@ -211,7 +210,7 @@ export interface ReceptionData {
   dateBL: string;
   articles: BonLivraisonArticle[];
   observationsBL: string;
-  // Étape 2 — Contrôle magasinier (état/conformité renseignés par le magasinier)
+  // Étape 2 — Contrôle magasinier (état et remarques)
   controles: ControleArticle[];
   magasinierCertifie: boolean;
   // Étape 3 — Enregistrement dépositaire

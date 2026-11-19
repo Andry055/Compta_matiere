@@ -70,9 +70,6 @@
         "defaillant"
       ]
     },
-    "conforme": {
-      "type": "boolean"
-    },
     "photos": {
       "type": "media",
       "multiple": true,

@@ -116,11 +116,11 @@ export default function App() {
     checkSavedLogin()
   }, [])
 
-  // Connexion/déconnexion SSE pour les utilisateurs concernés (demandeur, dépositaire, magasinier).
+  // Connexion SSE des rôles qui reçoivent des notifications d'action.
   // L'identifiant SSE est l'id NUMÉRIQUE Strapi (currentUser.strapiId), jamais le documentId
   // (chaîne) qui donnerait NaN et empêcherait toute correspondance avec le flux backend.
   useEffect(() => {
-    const rolesSSE = ['demandeur', 'depositaire', 'magasinier', 'logistique']
+    const rolesSSE = ['demandeur', 'depositaire', 'magasinier', 'logistique', 'comptable']
     if (currentUser?.role && rolesSSE.includes(currentUser.role)) {
       const jwt = getStrapiJwt()
       if (jwt && currentUser.strapiId != null) {
@@ -134,9 +134,9 @@ export default function App() {
     }
   }, [currentUser])
 
-  // Gestion des événements SSE reçus (demande_aboutie, ordre_pret_distribution, ordre_sortie_autorise, preparation_terminee, preparation_rejetee).
+  // Gestion des événements SSE des demandes, sorties, réceptions et transferts validés.
   useEffect(() => {
-    const rolesSSE = ['demandeur', 'depositaire', 'magasinier', 'logistique']
+    const rolesSSE = ['demandeur', 'depositaire', 'magasinier', 'logistique', 'comptable']
     if (!currentUser?.role || !rolesSSE.includes(currentUser.role)) return
 
     const unsubscribe = onSSEEvent((event) => {
@@ -304,6 +304,45 @@ export default function App() {
         })
 
         setNotificationVersion((v) => v + 1)
+      } else if (event.type === 'transfert_valide') {
+        const {
+          reference,
+          transferDocumentId,
+          notificationId: eventNotificationId,
+          direction,
+          message,
+          date,
+        } = event.data
+        const notificationId =
+          typeof eventNotificationId === 'string' && eventNotificationId
+            ? eventNotificationId
+            : typeof transferDocumentId === 'string' && transferDocumentId
+              ? `transfert-valide-${transferDocumentId}`
+              : undefined
+
+        pushRealtimeNotification(
+          'transfert',
+          message || `Le transfert ${reference || ''} est validé pour votre direction.`,
+          date || new Date().toISOString(),
+          notificationId,
+          currentUser.role,
+          undefined,
+          undefined,
+          typeof direction === 'string' ? direction : undefined,
+          {
+            documentId:
+              typeof transferDocumentId === 'string'
+                ? transferDocumentId
+                : undefined,
+            reference: typeof reference === 'string' ? reference : undefined,
+          }
+        )
+
+        toast.success("Transfert validé", {
+          description:
+            message || `Le transfert ${reference || ''} est arrivé dans votre direction.`,
+        })
+        setNotificationVersion((v) => v + 1)
       } else if (event.type === 'nouvelle_demande' && currentUser.role === 'depositaire') {
         const {
           notifId,
@@ -360,6 +399,40 @@ export default function App() {
       const notifications = await fetchNotificationsOutbox()
       if (!mounted) return
       for (const n of notifications ?? []) {
+        if (n.eventType === 'transfert_valide') {
+          const payload = n.payload ?? {}
+          const eventNotificationId =
+            typeof payload.notificationId === 'string'
+              ? payload.notificationId
+              : undefined
+          const transferDocumentId =
+            typeof payload.transferDocumentId === 'string'
+              ? payload.transferDocumentId
+              : undefined
+          const reference =
+            typeof payload.reference === 'string' ? payload.reference : undefined
+          pushRealtimeNotification(
+            'transfert',
+            typeof payload.message === 'string'
+              ? payload.message
+              : `Le transfert ${reference || ''} est validé pour votre direction.`,
+            (typeof payload.date === 'string' && payload.date) ||
+              n.createdAt ||
+              new Date().toISOString(),
+            eventNotificationId ||
+              (transferDocumentId
+                ? `transfert-valide-${transferDocumentId}`
+                : `outbox-${n.id}`),
+            'demandeur',
+            undefined,
+            undefined,
+            typeof payload.direction === 'string' ? payload.direction : undefined,
+            { documentId: transferDocumentId, reference }
+          )
+          setNotificationVersion((v) => v + 1)
+          continue
+        }
+
         const demandeId =
           typeof n.payload?.demandeId === 'string' ? n.payload.demandeId : undefined
         const direction =
@@ -392,10 +465,9 @@ export default function App() {
     }
   }, [currentUser?.role])
 
-  // Réconciliation des notifications outbox manquées pour le magasinier et
-  // le dépositaire. Même principe que pour le demandeur : les notifications
-  // de réception physique émises pendant une déconnexion SSE sont persistées
-  // en outbox et doivent être rejouées à la reconnexion.
+  // Réconciliation des notifications outbox manquées pour les rôles métier.
+  // Les notifications de réception et de transfert émises pendant une
+  // déconnexion SSE sont persistées et rejouées à la reconnexion.
   //
   // L'événement `nouvelle_demande` est traité À PART : il porte son propre
   // identifiant stable (`payload.notifId`) et cible une demande précise. Il
@@ -408,7 +480,8 @@ export default function App() {
     if (
       currentUser?.role !== 'magasinier' &&
       currentUser?.role !== 'depositaire' &&
-      currentUser?.role !== 'logistique'
+      currentUser?.role !== 'logistique' &&
+      currentUser?.role !== 'comptable'
     ) return
     const jwt = getStrapiJwt()
     if (!jwt) return
@@ -464,6 +537,39 @@ export default function App() {
             currentUser.role,
             undefined,
             sortieId
+          )
+          continue
+        }
+
+        if (n.eventType === 'transfert_valide') {
+          const payload = n.payload ?? {}
+          const eventNotificationId =
+            typeof payload.notificationId === 'string'
+              ? payload.notificationId
+              : undefined
+          const transferDocumentId =
+            typeof payload.transferDocumentId === 'string'
+              ? payload.transferDocumentId
+              : undefined
+          const reference =
+            typeof payload.reference === 'string' ? payload.reference : undefined
+          pushRealtimeNotification(
+            'transfert',
+            typeof payload.message === 'string'
+              ? payload.message
+              : `Le transfert ${reference || ''} est validé pour votre direction.`,
+            (typeof payload.date === 'string' && payload.date) ||
+              n.createdAt ||
+              new Date().toISOString(),
+            eventNotificationId ||
+              (transferDocumentId
+                ? `transfert-valide-${transferDocumentId}`
+                : `outbox-${n.id}`),
+            currentUser.role,
+            undefined,
+            undefined,
+            typeof payload.direction === 'string' ? payload.direction : undefined,
+            { documentId: transferDocumentId, reference }
           )
           continue
         }

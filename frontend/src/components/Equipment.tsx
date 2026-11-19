@@ -341,7 +341,7 @@ export function Equipment({ user }: { user?: UserType }) {
   const isDemandeur = user?.role === "demandeur";
 
   const filteredEquipment = equipment.filter((item) => {
-    if (item.status !== "Retir�" && !(Number(item.quantity) > 0)) return false;
+    if (item.status !== "Retir�" && !(Number(item.quantity) > 0)) return false;
     const matchesSearch =
       item.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       item.serialNumber.toLowerCase().includes(searchTerm.toLowerCase());
@@ -959,9 +959,6 @@ export function Equipment({ user }: { user?: UserType }) {
                     Quantité en stock
                   </th>
                   <th className="text-left py-3 px-4 text-sm text-muted-foreground">
-                    Assigné à
-                  </th>
-                  <th className="text-left py-3 px-4 text-sm text-muted-foreground">
                     Valeur
                   </th>
                   <th className="text-left py-3 px-4 text-sm text-muted-foreground">
@@ -1031,9 +1028,6 @@ export function Equipment({ user }: { user?: UserType }) {
                           </span>
                         )}
                       </div>
-                    </td>
-                    <td className="py-3 px-4 text-sm text-card-foreground">
-                      {item.assignedTo || "—"}
                     </td>
                     <td className="py-3 px-4 text-sm text-card-foreground">
                       {item.value}Ar

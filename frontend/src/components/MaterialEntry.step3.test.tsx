@@ -9,7 +9,7 @@ import type { ReceptionData } from "../types/accounting";
 afterEach(cleanup);
 
 /** Entrée de test : 3 lignes, dont une en réserve avec état « défaillant »
- *  et deux lignes conformes — c'est exactement ce que le magasinier aurait
+ *  et deux lignes sans réserve — c'est exactement ce que le magasinier aurait
  *  saisi à l'étape 2. */
 function donneesTest(): ReceptionData {
   return {
@@ -47,12 +47,11 @@ function donneesTest(): ReceptionData {
     ],
     observationsBL: "Livraison effectuée le matin même.",
     controles: [
-      { articleId: "ligne-1", etat: "neuf", conforme: true, remarque: "" },
-      { articleId: "ligne-2", etat: "moyen", conforme: true, remarque: "" },
+      { articleId: "ligne-1", etat: "neuf", remarque: "" },
+      { articleId: "ligne-2", etat: "moyen", remarque: "" },
       {
         articleId: "ligne-3",
         etat: "defaillant",
-        conforme: false,
         remarque: "Écran rayé sur la façade",
       },
     ],
@@ -99,10 +98,10 @@ describe("Step3SignatureLogistique — enrichissement chef logistique", () => {
 
     // La carte de synthèse existante est CONSERVÉE (non-régression)
     expect(screen.getByText(/Synthèse du contrôle physique/i)).toBeTruthy();
-    expect(screen.getByText(/Articles conformes/i)).toBeTruthy();
+    expect(screen.getByText(/Articles avec réserve/i)).toBeTruthy();
   });
 
-  it("affiche le tableau complet des articles avec état constaté et conformité", () => {
+  it("affiche le tableau complet des articles avec état constaté, sans conformité", () => {
     rendre();
 
     const table = tableArticles();
@@ -119,10 +118,10 @@ describe("Step3SignatureLogistique — enrichissement chef logistique", () => {
       "Prix unit.",
       "Valeur",
       "État constaté",
-      "Conformité",
     ]) {
       expect(within(table).getByRole("columnheader", { name: entete })).toBeTruthy();
     }
+    expect(within(table).queryByRole("columnheader", { name: /conformité/i })).toBeNull();
 
     // Détail ligne par ligne : nomenclature, désignation, numéro, quantité, prix, valeur
     const ligne1 = lignes[1];
@@ -137,11 +136,6 @@ describe("Step3SignatureLogistique — enrichissement chef logistique", () => {
     expect(within(lignes[1]).getByText("Neuf")).toBeTruthy();
     expect(within(lignes[2]).getByText("État moyen")).toBeTruthy();
     expect(within(lignes[3]).getByText("Défaillant")).toBeTruthy();
-
-    // Conformité : « Conforme » / « Réserve »
-    expect(within(lignes[1]).getByText("Conforme")).toBeTruthy();
-    expect(within(lignes[2]).getByText("Conforme")).toBeTruthy();
-    expect(within(lignes[3]).getByText("Réserve")).toBeTruthy();
 
     // Total cohérent avec les lignes
     expect(within(table).getByText("TOTAL GÉNÉRAL")).toBeTruthy();

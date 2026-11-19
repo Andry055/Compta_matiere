@@ -37,7 +37,6 @@ function entree(p: Partial<EntreeRecord> & { id: string; reference: string }): E
         pieceJustificative: "",
         observation: "",
         etat: "neuf",
-        conforme: true,
       },
     ],
     admin: { ...ENTREE_ADMIN_VIDE, bonLivraison: "BL-2026-0042" },

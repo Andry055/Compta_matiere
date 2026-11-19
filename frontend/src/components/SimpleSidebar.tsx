@@ -42,7 +42,7 @@ const ROLES_ARRIVEE_MATERIEL: AppRole[] = [
 /** Libellé du rôle attendu, pour le pop-up. */
 const ACTION_ARRIVEE: Record<string, string> = {
   magasinier: "à contrôler",
-  logistique: "à signer (chef de service 2)",
+  logistique: "à signer (Chef logistique)",
   depositaire: "à valider (signature finale)",
 }
 
@@ -165,8 +165,13 @@ export function SimpleSidebar({ activeSection, onSectionChange, user, demandesEn
 
   // Fonctionnalité : filtrer les rubriques selon le rôle métier
   const userRole = (user?.role || 'depositaire') as AppRole
+  // Rubriques retirées de l'interface de consultation de l'admin :
+  // Entrées, Sorties, Demandes et Distribution.
+  const pagesExcluesAdmin = ['entries', 'exits', 'requests', 'distribution']
   const allowedPages = user?.role === 'admin'
-    ? navItems.map((item) => item.key)
+    ? navItems
+        .map((item) => item.key)
+        .filter((key) => !pagesExcluesAdmin.includes(key))
     : (ROLES_CONFIG[userRole]?.pages || navItems.map((item) => item.key))
   const visibleItems = navItems.filter((item) => allowedPages.includes(item.key))
 
@@ -320,7 +325,7 @@ export function SimpleSidebar({ activeSection, onSectionChange, user, demandesEn
 
   return (
     <div className="cm-sidebar w-full flex flex-col h-full">
-      {/* En-tête de marque : logo MTEFoP | icône AssetTrack + titre */}
+      {/* En-tête de marque : logo MTEFoP | icône ComptaMatiere + titre */}
       <div className="cm-brand-header">
         <a
           className="cm-brand"
@@ -333,10 +338,10 @@ export function SimpleSidebar({ activeSection, onSectionChange, user, demandesEn
         >
           <img className="cm-brand-logo" src={logoMtefop} alt="Logo MTEFoP" />
           <span className="cm-brand-sep" aria-hidden="true" />
-          <img className="cm-brand-icon" src={logoAsset} alt="Icône AssetTrack" />
+          <img className="cm-brand-icon" src={logoAsset} alt="Icône ComptaMatiere" />
           <span className="cm-brand-text">
             <span className="cm-brand-title">
-              Asset<span className="cm-brand-title-accent">Track</span>
+              Compta<span className="cm-brand-title-accent">Matiere</span>
             </span>
             <span className="cm-brand-sub">
               Système de Gestion et de Traçabilité des Matériels

@@ -132,6 +132,24 @@ function signaturesEntreeAffichees(e: EntreeRecord) {
   }));
 }
 
+/**
+ * Ordre du circuit de validation, tel qu'appliqué par le BACKEND
+ * (`backend/src/api/entree/controllers/entree.js`) : magasinier (chef de
+ * service 1) → chef logistique (chef de service 2) → dépositaire.
+ *
+ * Les cartes conservent leur ordre d'affichage historique, mais le déblocage
+ * des signatures doit suivre cet ordre serveur : sinon le magasinier attendait
+ * la signature du dépositaire (dernière étape) et ne pouvait jamais signer.
+ */
+const ORDRE_SIGNATURE_ENTREE: Record<
+  "depositaire" | "chefService1" | "chefService2",
+  number
+> = {
+  chefService1: 1,
+  chefService2: 2,
+  depositaire: 3,
+};
+
 function InfoField({ label, value }: { label: string; value: string | number }) {
   return (
     <div>
@@ -216,14 +234,14 @@ export function MovementDetailModal({
     setErreur("");
     try {
       // La signature du magasinier (chef_service_1) DOIT être groupée avec le
-      // contrôle par ligne. Sans `controles`, le serveur passe outre tout le
-      // bloc de mise à jour des lignes : la signature part bien, mais aucun
-      // état n'est enregistré et le chef logistique voit « Non contrôlé »
+      // contrôle de l'état par ligne. Sans `controles`, le serveur passe outre
+      // tout le bloc de mise à jour des lignes : la signature part bien, mais
+      // aucun état n'est enregistré et le chef logistique voit « Non contrôlé »
       // sur tous les articles. On refuse donc plutôt que de signer « à vide ».
       let controles: ControleLignePayload[] | undefined;
       if (role === "chef_service_1") {
         const lignes = entree?.lignes ?? [];
-        const manquants = lignes.filter((l) => l.etat == null || l.conforme == null);
+        const manquants = lignes.filter((l) => l.etat == null);
         if (manquants.length > 0) {
           throw new Error(
             `Contrôle physique incomplet (${manquants.length} article(s) sans état constaté) : ` +
@@ -233,7 +251,6 @@ export function MovementDetailModal({
         controles = lignes.map((l) => ({
           numero_ordre: l.numeroOrdre,
           etat: l.etat as ControleLignePayload["etat"],
-          conforme: l.conforme as boolean,
           ...(l.observation?.trim() ? { observations: l.observation.trim() } : {}),
         }));
       }
@@ -349,8 +366,8 @@ export function MovementDetailModal({
   </div>
   <div class="sigs">
     ${sigCard("DÉPOSITAIRE", doc.signatures[0].signed, entree.signataires?.depositaire || doc.declaration.nom, doc.signatures[0].date)}
-    ${sigCard("CHEF DE SERVICE 1", doc.signatures[1].signed, entree.signataires?.chefService1 || "", doc.signatures[1].date)}
-    ${sigCard("CHEF DE SERVICE 2", doc.signatures[2].signed, entree.signataires?.chefService2 || "", doc.signatures[2].date)}
+    ${sigCard("MAGASINIER", doc.signatures[1].signed, entree.signataires?.chefService1 || "", doc.signatures[1].date)}
+    ${sigCard("CHEF LOGISTIQUE", doc.signatures[2].signed, entree.signataires?.chefService2 || "", doc.signatures[2].date)}
   </div>
   <script>window.onload = () => window.print();</script>
 </body>
@@ -763,7 +780,7 @@ export function MovementDetailModal({
               )}
 
               <div className="grid gap-3 sm:grid-cols-3">
-                {signaturesEntreeAffichees(entree!).map((signature, idx) => {
+                {signaturesEntreeAffichees(entree!).map((signature) => {
                   const signataireNom =
                     entree!.signataires?.[
                       signature.key === "depositaire"
@@ -784,11 +801,17 @@ export function MovementDetailModal({
                     !signature.signed &&
                     entree!.statut !== "Rejetée" &&
                     monRole === roleAttendant;
-                  // Ordre du workflow : les étapes précédentes doivent être signées
+                  // Ordre du workflow : toutes les signatures précédentes au
+                  // sens du SERVEUR (magasinier → logistique → dépositaire)
+                  // doivent être posées avant celle-ci.
                   const precedenteSignee =
-                    idx === 0 ||
+                    ORDRE_SIGNATURE_ENTREE[signature.key] === 1 ||
                     signaturesEntreeAffichees(entree!)
-                      .slice(0, idx)
+                      .filter(
+                        (s) =>
+                          ORDRE_SIGNATURE_ENTREE[s.key] <
+                          ORDRE_SIGNATURE_ENTREE[signature.key]
+                      )
                       .every((s) => s.signed);
                   return (
                     <div
@@ -866,7 +889,7 @@ export function MovementDetailModal({
               ) : (
                 <Message variant="info" size="sm" icon={PenTool}>
                   L'entrée n'est validée que lorsque les 3 signatures sont réunies
-                  (3/3). Ordre : Dépositaire → Magasinier → Chef logistique. Une
+                  (3/3). Ordre : Magasinier → Chef logistique → Dépositaire. Une
                   signature enregistrée n'est jamais modifiable.
                 </Message>
               )}

@@ -73,7 +73,6 @@ const entreeLogistique = entree({
       pieceJustificative: "",
       observation: "",
       etat: "neuf",
-      conforme: true,
     },
     {
       numeroOrdre: 2,
@@ -87,7 +86,6 @@ const entreeLogistique = entree({
       pieceJustificative: "",
       observation: "Écran rayé sur la façade",
       etat: "defaillant",
-      conforme: false,
     },
   ],
 });
@@ -143,7 +141,8 @@ describe("Liste des pièces en attente — écran « rien à signer »", () => {
     expect(within(table).getByText("10")).toBeTruthy();
     expect(within(table).getByText("Écran 24 pouces")).toBeTruthy();
     expect(within(table).getByText("Défaillant")).toBeTruthy();
-    expect(within(table).getByText("Réserve")).toBeTruthy();
+    expect(within(table).queryByText("Réserve")).toBeNull();
+    expect(within(table).queryByRole("columnheader", { name: /conformité/i })).toBeNull();
 
     // Circuit de signatures : les 3 SignataireChip, avec leur état réel.
     expect(screen.getByText("Circuit de signatures")).toBeTruthy();

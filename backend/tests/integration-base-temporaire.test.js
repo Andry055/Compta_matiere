@@ -34,10 +34,12 @@ process.env.DATABASE_FILENAME = path.join('.tmp', 'integration-etape-4.db');
 
 const { createStrapi } = require('@strapi/strapi');
 const CONTROLEUR = path.join(RACINE_BACKEND, 'src', 'api', 'sortie', 'controllers', 'sortie.js');
+const CONTROLEUR_ENTREE = path.join(RACINE_BACKEND, 'src', 'api', 'entree', 'controllers', 'entree.js');
 const CONTROLEUR_RAPPORT = path.join(RACINE_BACKEND, 'src', 'api', 'rapport', 'controllers', 'rapport.js');
 
 let strapi = null;
 let controleur = null;
+let controleurEntree = null;
 let controleurRapport = null;
 
 test.before(async () => {
@@ -69,6 +71,7 @@ test.before(async () => {
   // (find, findOne, createComplete, sign, reject) — même mécanique que
   // lors du bootstrap réel de l'application.
   controleur = require(CONTROLEUR)({ strapi });
+  controleurEntree = require(CONTROLEUR_ENTREE)({ strapi });
   if (typeof controleur.sign !== 'function') {
     throw new Error(
       `controleur.sign attendu, obtenu : ${Object.keys(controleur).join(', ')}`
@@ -213,6 +216,42 @@ async function grandLivreReel(materielDocumentId, utilisateur) {
 }
 
 /* ═══════════════════════════ Les scénarios réels ═══════════════════════ */
+
+test('integration : createComplete rattache ses lignes à l’entrée', async () => {
+  const depositaire = await utilisateurDuRole('depositaire');
+  const materiel = await strapi.documents(UIDS.materiels).create({
+    data: {
+      designation: `Matériel entrée (IT-${Date.now()})`,
+      quantite_stock: 0,
+      valeur_unitaire: 125,
+      statut: 'en_stock',
+    },
+  });
+  const ctx = {
+    request: {
+      body: {
+        fournisseur: `Fournisseur test IT-${Date.now()}`,
+        date_entree: '2030-01-01',
+        exigerAffectations: false,
+        lignes: [{
+          materiel_id: materiel.documentId,
+          designation: materiel.designation,
+          quantite: 2,
+          valeur_unitaire: 125,
+        }],
+      },
+    },
+    state: { user: depositaire },
+    status: 200,
+    body: null,
+  };
+
+  const response = await controleurEntree.createComplete(ctx);
+
+  assert.strictEqual(ctx.status, 201, JSON.stringify(ctx.body && ctx.body.error));
+  assert.strictEqual(response.data.lignes.length, 1);
+  assert.strictEqual(response.data.lignes[0].materiel.documentId, materiel.documentId);
+});
 
 test('integration : cycle complet sur base réelle — le stock baisse EXACTEMENT', async () => {
   const logistique = await utilisateurDuRole('logistique');

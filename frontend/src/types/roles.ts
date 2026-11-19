@@ -43,7 +43,7 @@ export const ROLES_CONFIG: Record<AppRole, RoleConfig> = {
     label: 'Chef logistique',
     defaultEmployeeName: 'Razafindrakoto Tojo',
     description: "Supervise la chaîne d'approvisionnement, appose la 2ème signature obligatoire à la réception du matériel et la 3ème signature obligatoire de sortie, et suit l'historique des mouvements.",
-    pages: ['dashboard', 'arrivee', 'distribution', 'movements', 'transferts'],
+    pages: ['dashboard', 'arrivee', 'journal', 'distribution', 'movements', 'transferts', 'reports', 'settings'],
     signRole: 'logistique',
     canApprove: false,
     levelLock: null,

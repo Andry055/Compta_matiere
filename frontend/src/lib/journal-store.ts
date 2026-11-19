@@ -109,7 +109,9 @@ export function appendJournalEntryFromReception(
 
     const now = new Date().toISOString();
     const today = now.split("T")[0];
-    const nonConformes = data.controles.filter((c) => !c.conforme).length;
+    const articlesDefaillants = data.controles.filter(
+      (c) => c.etat === "defaillant"
+    ).length;
 
     // Écarts de quantité commandée vs livrée
     const ecartsQte = data.articles.filter(
@@ -119,8 +121,8 @@ export function appendJournalEntryFromReception(
     const observations = [
       `Enregistré depuis la réception BL ${data.numeroBL} (${data.fournisseur})`,
       data.observationsBL || null,
-      nonConformes > 0
-        ? `${nonConformes} article(s) signalé(s) non conforme(s) au contrôle magasinier`
+      articlesDefaillants > 0
+        ? `${articlesDefaillants} article(s) signalé(s) défaillant(s) au contrôle magasinier`
         : null,
       ecartsQte.length > 0
         ? `${ecartsQte.length} article(s) avec écart de quantité (commandée ≠ livrée)`

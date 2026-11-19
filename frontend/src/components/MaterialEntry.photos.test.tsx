@@ -40,7 +40,6 @@ function lignesServeur(): EntreeLigne[] {
       pieceJustificative: "",
       observation: "",
       etat: "neuf",
-      conforme: true,
       photos: [],
     },
     {
@@ -57,7 +56,6 @@ function lignesServeur(): EntreeLigne[] {
       pieceJustificative: "",
       observation: "",
       etat: "defaillant",
-      conforme: false,
       photos: [],
     },
   ];
@@ -234,7 +232,7 @@ describe("Upload réel et persistant des photos de la réception", () => {
 
   it("7. non-régression : le contrat de signature reste inchangé (étapes 1, 3, 4)", async () => {
     await signerEntree("doc-entree-1", "chef_service_1", [
-      { numero_ordre: 1, etat: "neuf" as never, conforme: true },
+      { numero_ordre: 1, etat: "neuf" },
     ]);
 
     const [chemin, corps] = postSpy.mock.calls[0];
@@ -242,7 +240,7 @@ describe("Upload réel et persistant des photos de la réception", () => {
     expect(corps).toEqual({
       data: {
         role: "chef_service_1",
-        controles: [{ numero_ordre: 1, etat: "neuf", conforme: true }],
+        controles: [{ numero_ordre: 1, etat: "neuf" }],
       },
     });
     // Aucun fichier n'est joint à la signature : les photos partent à part,

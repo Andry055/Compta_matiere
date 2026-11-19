@@ -202,21 +202,25 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
         .lg-dots-bl { bottom: 34px; left: 34px; }
 
         .lg-content { position: relative; z-index: 10; min-height: 100vh; display: flex;
-          flex-direction: column; align-items: center; padding: 32px 16px; box-sizing: border-box; }
+          flex-direction: column; align-items: center; padding: 32px 40px; box-sizing: border-box; }
 
-        /* En-tête logos */
-        .lg-header { display: flex; align-items: center; justify-content: center; gap: 20px;
-          flex-wrap: wrap; margin-bottom: 32px; }
-        .lg-logo-m { height: 64px; width: auto; object-fit: contain; }
-        .lg-sep { width: 1px; height: 48px; background: #c9d9ea; flex-shrink: 0; }
-        .lg-brand { display: flex; align-items: center; gap: 12px; }
-        .lg-brand-icon { height: 56px; width: 56px; border-radius: 12px; object-fit: contain;
-          background: #0B2A4A; flex-shrink: 0; }
-        .lg-brand-text { display: flex; flex-direction: column; align-items: flex-start; }
-        .lg-brand-title { font-size: 32px; font-weight: 800; letter-spacing: -0.02em;
-          line-height: 1; white-space: nowrap; color: #0B2A4A; margin: 0; }
+        /* En-tête : logo MTEFoP calé à gauche, bloc de marque centré sur la page */
+        .lg-header { position: relative; width: 100%; display: flex; align-items: center;
+          justify-content: center; min-height: 72px; margin-bottom: 36px; }
+        .lg-logo-m { position: absolute; left: 0; top: 50%; transform: translateY(-50%);
+          height: 70px; width: auto; object-fit: contain;
+          filter: drop-shadow(0 6px 14px rgba(20, 60, 110, .12)); }
+        .lg-brand { display: flex; align-items: center; gap: 14px; }
+        .lg-brand-icon { height: 60px; width: 60px; border-radius: 14px; object-fit: contain;
+          background: #0B2A4A; flex-shrink: 0;
+          box-shadow: 0 10px 24px rgba(11, 42, 74, .22); }
+        .lg-brand-text { display: flex; flex-direction: column; align-items: center;
+          text-align: center; }
+        .lg-brand-title { font-size: 34px; font-weight: 800; letter-spacing: -0.02em;
+          line-height: 1.05; white-space: nowrap; color: #0B2A4A; margin: 0; }
         .lg-brand-title .lg-track { color: #1AA39A; }
-        .lg-brand-sub { display: block; font-size: 13px; color: #4B5563; margin-top: 5px;
+        .lg-brand-sub { display: block; font-size: 13px; font-weight: 500;
+          letter-spacing: .01em; color: #4B5563; margin-top: 7px;
           white-space: nowrap; line-height: 1.4; }
 
         /* Carte */
@@ -313,8 +317,8 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
         .dark .lg-bg-right { filter: blur(1px) brightness(.5); }
         .dark .lg-veil { background: linear-gradient(90deg, rgba(13,25,41,0) 0%, rgba(13,25,41,.88) 55%, #0d1929 100%); }
         .dark .lg-dots { opacity: .3; }
-        .dark .lg-sep { background: #2c4a6b; }
         .dark .lg-brand-title { color: #eef5fc; }
+        .dark .lg-brand-icon { box-shadow: 0 10px 24px rgba(0, 0, 0, .45); }
         .dark .lg-brand-sub { color: #9db3cc; }
         .dark .lg-card { background: #132239; border-color: #27405f;
           box-shadow: 0 20px 50px rgba(0,0,0,.45); }
@@ -347,13 +351,20 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
         .dark .lg-toggle:hover { border-color: #5aa9f0; color: #5aa9f0; }
 
         /* Responsive */
+        /* Sous 760px, le logo passe au-dessus de la marque pour éviter tout
+           chevauchement avec le bloc centré. */
+        @media (max-width: 760px) {
+          .lg-header { flex-direction: column; gap: 16px; min-height: 0; }
+          .lg-logo-m { position: static; transform: none; }
+        }
         @media (max-width: 640px) {
           .lg-bg { display: none; }
+          .lg-content { padding: 24px 16px; }
+          .lg-header { margin-bottom: 26px; }
           .lg-logo-m { height: 48px; }
-          .lg-sep { height: 36px; }
           .lg-brand-icon { height: 44px; width: 44px; border-radius: 10px; }
-          .lg-brand-title { font-size: 24px; }
-          .lg-brand-sub { font-size: 11px; }
+          .lg-brand-title { font-size: 26px; }
+          .lg-brand-sub { font-size: 11px; white-space: normal; }
           .lg-card { padding: 24px 20px; }
           .lg-title { font-size: 24px; }
           .lg-avatar { width: 52px; height: 52px; }
@@ -409,15 +420,14 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
 
       {/* ===== Contenu ===== */}
       <div className="lg-content">
-        {/* En-tête : logos côte à côte */}
+        {/* En-tête : logo MTEFoP à gauche, marque centrée */}
         <header className="lg-header">
           <img src={logoMtefop} alt="Logo du Ministère MTEFoP" className="lg-logo-m" />
-          <div className="lg-sep" aria-hidden="true" />
           <div className="lg-brand">
-            <img src={logo} alt="Logo AssetTrack" className="lg-brand-icon" />
+            <img src={logo} alt="Logo ComptaMatiere" className="lg-brand-icon" />
             <div className="lg-brand-text">
               <span className="lg-brand-title">
-                Asset<span className="lg-track">Track</span>
+                Compta<span className="lg-track">Matiere</span>
               </span>
               <span className="lg-brand-sub">Système de Gestion et de Traçabilité des Matériels</span>
             </div>

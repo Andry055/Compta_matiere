@@ -278,6 +278,8 @@ const ENTREE_SIGN_ACTIONS = [
   'api::entree.entree.createComplete',
   'api::entree.entree.sign',
   'api::entree.entree.reject',
+  // Saisie des articles d'une pièce reçue sans lignes (écran magasinier).
+  'api::entree.entree.ajouterLignes',
   'api::fournisseur.fournisseur.find',
   'api::fournisseur.fournisseur.findOne',
   'api::material.material.find',
@@ -777,6 +779,16 @@ async function ensureAuthSetup(strapi) {
       if (accordees.has(cle)) continue;
       await permQuery.create({ data: { action, role: roles.admin.id } });
       accordees.add(cle);
+    }
+    // Création d'une direction depuis l'espace admin : action custom
+    // `createDirection` (le contrôleur vérifie aussi le rôle admin).
+    const actionDirection = 'api::direction.direction.createDirection';
+    const cleDirection = `admin:${actionDirection}`;
+    if (!accordees.has(cleDirection)) {
+      await permQuery.create({
+        data: { action: actionDirection, role: roles.admin.id },
+      });
+      accordees.add(cleDirection);
     }
   }
 
@@ -1423,6 +1435,76 @@ async function seedMaterials(strapi) {
  * par défaut sans rien persister. Les valeurs par défaut reprennent celles de
  * l'écran Paramètres (schéma : api::parametre-systeme.parametre-systeme).
  */
+/**
+ * Complète l'historique des mouvements.
+ *
+ * L'écran « Mouvements » de l'administration lit la table `mouvements`. Les
+ * entrées créées avant la mise en place du traçage n'y ont aucune trace :
+ * elles n'apparaissent donc jamais, alors qu'elles existent bien dans
+ * `entrees`. Au démarrage, on crée UNE trace « Entrée enregistrée » pour
+ * chaque entrée qui n'en a aucune. Opération idempotente : une entrée déjà
+ * tracée n'est jamais dupliquée, et les traces existantes ne sont pas
+ * modifiées.
+ */
+async function ensureMouvementsEntrees(strapi) {
+  const entrees = await strapi.documents('api::entree.entree').findMany({
+    populate: ['lignes', 'demandeur'],
+    limit: -1,
+  });
+  if (!entrees || entrees.length === 0) return;
+
+  const traces = await strapi.documents('api::mouvement.mouvement').findMany({
+    filters: { type: 'entree' },
+    fields: ['reference'],
+    limit: -1,
+  });
+  const referencees = new Set(
+    (traces || []).map((trace) => trace.reference).filter(Boolean)
+  );
+
+  let creees = 0;
+  for (const entree of entrees) {
+    if (!entree.reference || referencees.has(entree.reference)) continue;
+
+    const lignes = entree.lignes || [];
+    const date = (entree.date_entree || entree.createdAt || '')
+      .toString()
+      .slice(0, 10);
+
+    await strapi.documents('api::mouvement.mouvement').create({
+      data: {
+        reference: entree.reference,
+        type: 'entree',
+        date_mouvement: date || new Date().toISOString().slice(0, 10),
+        utilisateur:
+          entree.demandeur?.username || entree.responsable || 'Système',
+        action: 'Entrée enregistrée',
+        materiel:
+          lignes
+            .map((ligne) => ligne.designation)
+            .filter(Boolean)
+            .join(', ') || '—',
+        quantite: lignes.reduce(
+          (sum, ligne) => sum + (Number(ligne.quantite) || 0),
+          0
+        ),
+        statut: entree.statut || 'en_attente',
+        entree: entree.documentId,
+        observations:
+          "Reprise de l'historique : entrée déjà présente en base, sans trace de mouvement.",
+      },
+    });
+    referencees.add(entree.reference);
+    creees += 1;
+  }
+
+  if (creees > 0) {
+    strapi.log.info(
+      `[mouvements] ${creees} entrée(s) reprise(s) dans l'historique des mouvements.`
+    );
+  }
+}
+
 async function ensureParametresSysteme(strapi) {
   const query = strapi.db.query('api::parametre-systeme.parametre-systeme');
   const existant = await query.findOne();
@@ -1444,7 +1526,7 @@ async function ensureParametresSysteme(strapi) {
       language: 'fr',
       date_format: 'dd/mm/yyyy',
       timezone: 'Europe/Paris',
-      company_name: 'AssetTrack',
+      company_name: 'ComptaMatiere',
       company_email: 'admin@company.com',
       support_email: 'support@company.com',
       max_users: 100,
@@ -1504,6 +1586,11 @@ module.exports = {
       await seedMaterials(strapi);
     } catch (err) {
       strapi.log.error(`[seed-materiels] Échec : ${err.message}`);
+    }
+    try {
+      await ensureMouvementsEntrees(strapi);
+    } catch (err) {
+      strapi.log.error(`[mouvements] Échec de la reprise : ${err.message}`);
     }
 
     // Garantit que les colonnes utilisées par le SQL BRUT du distributeur

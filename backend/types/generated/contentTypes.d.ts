@@ -694,7 +694,6 @@ export interface ApiEntreeLigneEntreeLigne extends Struct.CollectionTypeSchema {
     draftAndPublish: false;
   };
   attributes: {
-    conforme: Schema.Attribute.Boolean;
     createdAt: Schema.Attribute.DateTime;
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
@@ -1020,6 +1019,7 @@ export interface ApiNotificationOutboxNotificationOutbox
         'preparation_terminee',
         'preparation_rejetee',
         'ordre_a_autoriser',
+        'transfert_valide',
       ]
     > &
       Schema.Attribute.Required;
@@ -1147,7 +1147,7 @@ export interface ApiParametreSystemeParametreSysteme
     company_email: Schema.Attribute.Email &
       Schema.Attribute.DefaultTo<'admin@company.com'>;
     company_name: Schema.Attribute.String &
-      Schema.Attribute.DefaultTo<'AssetTrack'>;
+      Schema.Attribute.DefaultTo<'ComptaMatiere'>;
     createdAt: Schema.Attribute.DateTime;
     createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
@@ -1184,6 +1184,15 @@ export interface ApiParametreSystemeParametreSysteme
         number
       > &
       Schema.Attribute.DefaultTo<100>;
+    mini_journal_page_size: Schema.Attribute.Integer &
+      Schema.Attribute.SetMinMax<
+        {
+          max: 50;
+          min: 1;
+        },
+        number
+      > &
+      Schema.Attribute.DefaultTo<5>;
     password_expiry: Schema.Attribute.Integer &
       Schema.Attribute.SetMinMax<
         {
@@ -1623,6 +1632,7 @@ export interface ApiSortieSortie extends Struct.CollectionTypeSchema {
     notifications_validee_envoyees: Schema.Attribute.Boolean &
       Schema.Attribute.DefaultTo<false>;
     observations: Schema.Attribute.Text;
+    pieces_jointes: Schema.Attribute.Media<'images' | 'files', true>;
     publishedAt: Schema.Attribute.DateTime;
     reference: Schema.Attribute.String & Schema.Attribute.Unique;
     remise_detenteur_cloturee: Schema.Attribute.Boolean &

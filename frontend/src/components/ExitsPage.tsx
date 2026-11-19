@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import {
   ArrowUpFromLine,
   Search,
@@ -34,7 +34,7 @@ import {
 import { TransfertDetailModal } from "./TransfertDetailModal";
 import { Message } from "./ui/message";
 
-const PAGE_SIZE = 6;
+const PAGE_SIZE = 5;
 
 function getStatusColor(statut: string) {
   switch (statut) {
@@ -62,7 +62,6 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
   const [searchOpen, setSearchOpen] = useState(true);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState("Tous");
-  const [categoryFilter, setCategoryFilter] = useState("Toutes");
   const [directionFilter, setDirectionFilter] = useState("Toutes");
   const [serviceFilter, setServiceFilter] = useState("Tous");
   const [dateDebut, setDateDebut] = useState("");
@@ -71,6 +70,9 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
   const [selected, setSelected] = useState<SortieRecord | null>(null);
   const [detailTab, setDetailTab] = useState<MouvementDetailTab>("details");
   const [modalOpen, setModalOpen] = useState(false);
+  const [regroupement, setRegroupement] = useState<
+    "aucun" | "direction" | "demandeur"
+  >("direction");
   // Transferts de la direction, présentés dans le tableau des sorties.
   const [transferts, setTransferts] = useState<TransfertRecord[]>([]);
   const [directionsRef, setDirectionsRef] = useState<
@@ -128,6 +130,7 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
   }, [user?.role]);
 
   const isDemandeur = user?.role === "demandeur";
+  const isAdminView = user?.role === "admin";
   const canExport = !!user && (user.permissions?.includes("all") || user.role !== "demandeur");
 
   // Périmètre : le Demandeur ne voit que les sorties de son service / direction,
@@ -146,10 +149,6 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
     return dem ? dem.reference : `Demande n° ${sortie.demandeId}`;
   };
 
-  const categories = useMemo(
-    () => ["Toutes", ...Array.from(new Set(scopedRecords.map((s) => s.categorie)))],
-    [scopedRecords]
-  );
   const directions = useMemo(
     () => ["Toutes", ...Array.from(new Set(scopedRecords.map((s) => s.direction)))],
     [scopedRecords]
@@ -170,7 +169,6 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
         sortie.responsable.toLowerCase().includes(term) ||
         sortie.serviceDemandeur.toLowerCase().includes(term);
       const matchesStatus = statusFilter === "Tous" || sortie.statut === statusFilter;
-      const matchesCategory = categoryFilter === "Toutes" || sortie.categorie === categoryFilter;
       const matchesDirection = directionFilter === "Toutes" || sortie.direction === directionFilter;
       const matchesService =
         serviceFilter === "Tous" || sortie.serviceDemandeur === serviceFilter;
@@ -179,7 +177,6 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
       return (
         matchesSearch &&
         matchesStatus &&
-        matchesCategory &&
         matchesDirection &&
         matchesService &&
         matchesDebut &&
@@ -190,7 +187,6 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
     scopedRecords,
     searchTerm,
     statusFilter,
-    categoryFilter,
     directionFilter,
     serviceFilter,
     dateDebut,
@@ -203,10 +199,35 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
   const startIndex = (currentPage - 1) * PAGE_SIZE;
   const visibleRows = filtered.slice(startIndex, startIndex + PAGE_SIZE);
 
+  const groupesSorties = useMemo(() => {
+    if (!isAdminView || regroupement === "aucun") return null;
+    const map = new Map<string, LigneSortie[]>();
+    for (const sortie of visibleRows) {
+      let cle = "—";
+      if (regroupement === "direction") {
+        cle =
+          sortie.direction && sortie.direction !== "—"
+            ? sortie.direction
+            : "Sans direction";
+      } else {
+        const demandeurNom =
+          (sortie.demandeur && sortie.demandeur.trim()) ||
+          (sortie.beneficiaire && sortie.beneficiaire !== "—"
+            ? sortie.beneficiaire
+            : "");
+        cle = demandeurNom || "Sans demandeur";
+      }
+      if (!map.has(cle)) map.set(cle, []);
+      map.get(cle)!.push(sortie);
+    }
+    return Array.from(map.entries())
+      .sort(([a], [b]) => a.localeCompare(b, "fr"))
+      .map(([titre, sorties]) => ({ titre, sorties }));
+  }, [isAdminView, regroupement, visibleRows]);
+
   const resetFilters = () => {
     setSearchTerm("");
     setStatusFilter("Tous");
-    setCategoryFilter("Toutes");
     setDirectionFilter("Toutes");
     setServiceFilter("Tous");
     setDateDebut("");
@@ -233,7 +254,6 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
       "ReferenceSortie",
       "DateSortie",
       "Materiel",
-      "Categorie",
       "Quantite",
       "ServiceDemandeur",
       "Direction",
@@ -247,7 +267,6 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
         s.reference,
         s.dateSortie,
         `"${s.materiel}"`,
-        s.categorie,
         s.quantite,
         `"${s.serviceDemandeur}"`,
         s.direction,
@@ -407,6 +426,27 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
       {filtersOpen && (
         <div className="cm-panel cm-panel-solid rounded-lg p-4 sm:p-6">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {isAdminView && (
+              <div>
+                <label className="block text-xs text-muted-foreground mb-1">
+                  Regrouper par
+                </label>
+                <select
+                  value={regroupement}
+                  onChange={(e) => {
+                    setRegroupement(
+                      e.target.value as "aucun" | "direction" | "demandeur"
+                    );
+                    setPage(1);
+                  }}
+                  className="w-full px-3 py-2 border border-border rounded-lg bg-background text-sm focus:ring-2 focus:ring-ring"
+                >
+                  <option value="aucun">Aucun (liste)</option>
+                  <option value="direction">Direction</option>
+                  <option value="demandeur">Demandeur</option>
+                </select>
+              </div>
+            )}
             <div>
               <label className="block text-xs text-muted-foreground mb-1">
                 Statut
@@ -423,25 +463,6 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
                 {STATUTS_SORTIE.map((statut) => (
                   <option key={statut} value={statut}>
                     {statut}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs text-muted-foreground mb-1">
-                Catégorie
-              </label>
-              <select
-                value={categoryFilter}
-                onChange={(e) => {
-                  setCategoryFilter(e.target.value);
-                  setPage(1);
-                }}
-                className="w-full px-3 py-2 border border-border rounded-lg bg-background text-sm focus:ring-2 focus:ring-ring"
-              >
-                {categories.map((categorie) => (
-                  <option key={categorie} value={categorie}>
-                    {categorie}
                   </option>
                 ))}
               </select>
@@ -551,7 +572,6 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
                     {isDemandeur ? "Date du transfert" : "Date de sortie"}
                   </th>
                   <th className="text-left py-3 px-3 text-sm text-muted-foreground">Matériel</th>
-                  <th className="text-left py-3 px-3 text-sm text-muted-foreground">Catégorie</th>
                   <th className="text-left py-3 px-3 text-sm text-muted-foreground">Quantité</th>
                   <th className="text-left py-3 px-3 text-sm text-muted-foreground">
                     {isDemandeur ? "Service d'origine" : "Service demandeur"}
@@ -571,22 +591,27 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
                 </tr>
               </thead>
               <tbody>
-                {visibleRows.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={isDemandeur ? 11 : 12}
-                      className="py-10 text-center text-sm text-muted-foreground"
-                    >
-                      {isDemandeur && scopedRecords.length === 0
-                        ? "Aucun transfert validé ne part de votre direction"
-                        : isDemandeur
-                          ? "Aucun transfert ne correspond aux critères."
-                          : "Aucune sortie ne correspond aux critères."}
-                    </td>
-                  </tr>
-                ) : (
-                  visibleRows.map((sortie) => (
-                    <tr
+                {(() => {
+                  const colSpan = isDemandeur ? 10 : 11;
+                  const lignesAffichees = visibleRows;
+                  if (lignesAffichees.length === 0) {
+                    return (
+                      <tr>
+                        <td
+                          colSpan={colSpan}
+                          className="py-10 text-center text-sm text-muted-foreground"
+                        >
+                          {isDemandeur && scopedRecords.length === 0
+                            ? "Aucun transfert validé ne part de votre direction"
+                            : isDemandeur
+                              ? "Aucun transfert ne correspond aux critères."
+                              : "Aucune sortie ne correspond aux critères."}
+                        </td>
+                      </tr>
+                    );
+                  }
+                  const renderLigne = (sortie: LigneSortie) => (
+<tr
                       key={sortie.id}
                       className="border-b border-border last:border-b-0 hover:bg-muted/30 transition-colors"
                     >
@@ -598,9 +623,6 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
                       </td>
                       <td className="py-3 px-3 text-sm text-card-foreground max-w-[200px] truncate">
                         {sortie.materiel}
-                      </td>
-                      <td className="py-3 px-3 text-sm text-card-foreground">
-                        {sortie.categorie}
                       </td>
                       <td className="py-3 px-3 text-sm text-card-foreground">
                         {sortie.quantite}
@@ -698,44 +720,65 @@ export function ExitsPage({ user, onViewRequest }: ExitsPageProps) {
                         </div>
                       </td>
                     </tr>
-                  ))
-                )}
+                  );
+                  if (groupesSorties) {
+                    return groupesSorties.map((groupe) => (
+                      <Fragment key={groupe.titre}>
+                        <tr className="bg-muted/40">
+                          <td
+                            colSpan={colSpan}
+                            className="py-2.5 px-3 text-sm font-medium text-card-foreground"
+                          >
+                            {groupe.titre}
+                            <span className="ml-2 text-xs font-normal text-muted-foreground">
+                              ({groupe.sorties.length} ligne{groupe.sorties.length > 1 ? "s" : ""})
+                            </span>
+                          </td>
+                        </tr>
+                        {groupe.sorties.map(renderLigne)}
+                      </Fragment>
+                    ));
+                  }
+                  return visibleRows.map(renderLigne);
+                })()}
               </tbody>
             </table>
           </div>
 
           {/* Pagination */}
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 mt-4">
-            <div className="text-xs text-muted-foreground">
-              {filtered.length === 0
-                ? "0 résultat"
-                : `${startIndex + 1}-${Math.min(
-                    startIndex + PAGE_SIZE,
-                    filtered.length
-                  )} sur ${filtered.length} sorties`}
+          {filtered.length > 0 && (
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 mt-4">
+              <div className="text-xs text-muted-foreground">
+                {filtered.length === 0
+                  ? "0 résultat"
+                  : `${startIndex + 1}-${Math.min(
+                      startIndex + PAGE_SIZE,
+                      filtered.length
+                    )} sur ${filtered.length} sorties`}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  disabled={currentPage === 1}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 border border-border rounded-lg text-sm text-muted-foreground hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                  Précédent
+                </button>
+                <span className="text-xs text-muted-foreground">
+                  Page {currentPage} / {totalPages}
+                </span>
+                <button
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={currentPage === totalPages}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 border border-border rounded-lg text-sm text-muted-foreground hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                >
+                  Suivant
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
             </div>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                disabled={currentPage === 1}
-                className="inline-flex items-center gap-1 px-3 py-1.5 border border-border rounded-lg text-sm text-muted-foreground hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-              >
-                <ChevronLeft className="h-4 w-4" />
-                Précédent
-              </button>
-              <span className="text-xs text-muted-foreground">
-                Page {currentPage} / {totalPages}
-              </span>
-              <button
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                disabled={currentPage === totalPages}
-                className="inline-flex items-center gap-1 px-3 py-1.5 border border-border rounded-lg text-sm text-muted-foreground hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-              >
-                Suivant
-                <ChevronRight className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
+          )}
         </div>
       </div>
 

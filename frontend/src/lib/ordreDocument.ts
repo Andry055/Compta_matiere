@@ -23,6 +23,21 @@ import {
   getStatutEntreeAffiche,
 } from "./movements";
 import { getHistoriqueAffectations } from "./transfers";
+import { NOMENCLATURES } from "./nomenclature";
+
+/** Espèce d'une ligne : valeur saisie, sinon la classe de nomenclature (code
+ *  TOUJOURS enregistré sur la ligne ou la fiche matériel) — la colonne
+ *  « Espèce » n'était renseignée pour quasi aucune pièce. */
+function especeAffichee(ligne?: {
+  espece?: string;
+  nomenclature?: string;
+}): string {
+  const brut = (ligne?.espece || "").trim();
+  if (brut && brut !== "—") return brut;
+  const code = (ligne?.nomenclature || "").trim();
+  if (!code) return "";
+  return NOMENCLATURES.find((n) => n.code === code)?.libelle || code;
+}
 
 // ---------------------------------------------------------------------------
 // Structure normalisée du document
@@ -30,6 +45,8 @@ import { getHistoriqueAffectations } from "./transfers";
 
 export interface OrdreEntreeLigne {
   numero: number;
+  /** Code de nomenclature affiché dans la colonne « N° » du document. */
+  nomenclature: string;
   reference: string;
   designation: string;
   espece: string;
@@ -125,20 +142,28 @@ export function construireOrdreEntree(e: EntreeRecord): OrdreEntreeDocument {
     e.lignes && e.lignes.length > 0
       ? e.lignes.map((l) => ({
           numero: l.numeroOrdre,
-          reference: l.reference || "—",
+          // Colonne « N° » : c'est la NOMENCLATURE de la matière qui est portée
+          // (référence comptable), pas le numéro d'ordre de la ligne.
+          nomenclature: l.nomenclature || "",
+          // Référence de la ligne si elle existe, sinon celle de l'entrée : la
+          // colonne ne doit jamais rester vide alors que la pièce est en base.
+          reference: l.reference || e.reference || "—",
           designation: l.designation,
-          espece: l.espece || "—",
+          espece: especeAffichee(l) || "—",
           unite: l.unite || "Unité",
           quantite: Number(l.quantite) || 0,
           prixUnitaire: Number(l.prixUnitaire) || 0,
           valeur: Number(l.montant) || 0,
           piece: l.pieceJustificative || e.admin?.bonLivraison || "—",
-          observation: l.observation || "—",
+          // Observation de la ligne, sinon celle de l'entrée (saisie au bon de
+          // livraison) : même donnée que celle affichée dans l'en-tête.
+          observation: l.observation || e.admin?.observations || "—",
         }))
       : [
           {
             numero: 1,
-            reference: "—",
+            nomenclature: "",
+            reference: e.reference || "—",
             designation: e.materiel,
             espece: e.categorie,
             unite: "Unité",
@@ -146,7 +171,7 @@ export function construireOrdreEntree(e: EntreeRecord): OrdreEntreeDocument {
             prixUnitaire: 0,
             valeur: Number(e.total) || 0,
             piece: e.admin?.bonLivraison || "—",
-            observation: "—",
+            observation: e.admin?.observations || "—",
           },
         ];
 
@@ -295,7 +320,7 @@ let logoMtefopCache: string | null | undefined;
  * Charge l'emblème en data URL, une seule fois. Un échec (fichier absent,
  * réseau) ne bloque jamais la génération : le PDF sort simplement sans logo.
  */
-async function chargerLogoMtefop(): Promise<string | null> {
+export async function chargerLogoMtefop(): Promise<string | null> {
   if (logoMtefopCache !== undefined) return logoMtefopCache;
   try {
     const reponse = await fetch(LOGO_METFOP_URL);
@@ -341,10 +366,6 @@ export async function genererPdfOrdreEntree(
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7.5);
   doc.text("Budget général", xEnteteGauche, 25);
-
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(8.5);
-  doc.text("MODÈLE N°7", 105, 15, { align: "center" });
 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7.5);
@@ -443,7 +464,7 @@ export async function genererPdfOrdreEntree(
     ],
   ];
   const body = ordre.lignes.map((l) => [
-    String(l.numero),
+    l.nomenclature || "—",
     l.reference,
     l.designation,
     l.espece,
@@ -601,7 +622,7 @@ export async function genererPdfOrdreEntree(
   doc.text(`Statut : ${textePdf(ordre.statut)} (${ordre.nbSignatures}/3)`, PDF_MARGE + 36, cur + 13);
   doc.text(`Référence : ${textePdf(ordre.reference)}`, PDF_MARGE + 36, cur + 18);
   doc.text(
-    `Édité le : ${dateFr(new Date().toISOString())} — AssetTrack`,
+    `Édité le : ${dateFr(new Date().toISOString())} — ComptaMatiere`,
     PDF_MARGE + 36,
     cur + 23
   );
@@ -757,7 +778,7 @@ export async function genererExcelOrdreEntree(
   ws.getRow(ligne).height = 26;
   ligne += 1;
 
-  fusionner(`A${ligne}:E${ligne}`, "Budget général — MODÈLE N°7 — Instruction générale du 22 juillet 1955", {
+  fusionner(`A${ligne}:E${ligne}`, "Budget général — Instruction générale du 22 juillet 1955", {
     font: { italic: true, size: 9, color: { argb: "FF334155" } },
   });
   fusionner(
@@ -855,7 +876,7 @@ export async function genererExcelOrdreEntree(
   for (const l of ordre.lignes) {
     const row = ws.getRow(ligne);
     const valeurs: ExcelJS.CellValue[] = [
-      l.numero,
+      l.nomenclature || "—",
       l.reference,
       l.designation,
       l.espece,
@@ -989,7 +1010,7 @@ export async function genererExcelOrdreEntree(
     `B${ligne}:J${ligne}`,
     `Le scan du QR Code identifie l'entrée ${ordre.reference} et permet de consulter ses informations selon les permissions. La validation exige une authentification et un rôle habilité (aucune signature électronique).\n\nÉdité le ${dateFr(
       new Date().toISOString()
-    )} — AssetTrack`,
+    )} — ComptaMatiere`,
     { font: { size: 9 } }
   );
   ws.getRow(ligne).height = 62;

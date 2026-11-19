@@ -207,7 +207,7 @@ export async function genererExcelJournal(
   options: OptionsExportJournal = {}
 ): Promise<void> {
   const wb = new ExcelJS.Workbook()
-  wb.creator = "AssetTrack"
+  wb.creator = "ComptaMatiere"
   wb.created = new Date()
   const ws = wb.addWorksheet("Journal", {
     pageSetup: { paperSize: 9, orientation: "landscape", fitToPage: true },

@@ -35,7 +35,7 @@ interface Direction {
 interface DirectionModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (direction: Partial<Direction>) => void;
+  onSave: (direction: Partial<Direction>) => void | Promise<void>;
   direction?: Direction | null; // Pour l'édition
   mode: "create" | "edit";
 }
@@ -144,8 +144,9 @@ export function DirectionModal({
         directionData.id = direction.id;
       }
 
-      await new Promise((resolve) => setTimeout(resolve, 1000)); // Simulate API call
-      onSave(directionData);
+      // Écriture réelle en base : on attend la réponse avant de fermer la
+      // modale (une erreur laisse le formulaire ouvert).
+      await onSave(directionData);
       onClose();
     } catch (error) {
       console.error("Error saving direction:", error);

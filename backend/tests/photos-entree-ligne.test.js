@@ -49,9 +49,9 @@ test('entree-ligne expose un champ media `photos` (multiple, images)', () => {
   // Non requis : une entrée sans photo doit se signer normalement.
   assert.notStrictEqual(photos.required, true);
 
-  // Les autres champs de contrôle du magasinier sont intacts.
+  // L'état reste le seul champ de contrôle magasinier.
   assert.strictEqual(schema.attributes.etat.type, 'enumeration');
-  assert.strictEqual(schema.attributes.conforme.type, 'boolean');
+  assert.strictEqual(schema.attributes.conforme, undefined);
 });
 
 /* ───────────── 2. Les photos reviennent dans les réponses (populate) ───────────── */
@@ -74,10 +74,9 @@ test('le contrôleur populate les photos des lignes et renvoie les cibles d\'upl
   assert.match(source, /documentId:\s*ligne\.documentId/);
 
   // c) La signature ne dépend JAMAIS des photos : aucun filtre ni rejet ne porte
-  //    sur un envoi de photo, et le contrôle d'intégrité reste limité à
-  //    etat/conforme (une entrée sans photo passe).
+  //    sur un envoi de photo, et le contrôle d'intégrité porte sur l'état.
   const blocControles = source.slice(
-    source.indexOf("roleKey === 'depositaire' && Array.isArray(body.controles)"),
+    source.indexOf("roleKey === 'chef_service_1' && Array.isArray(body.controles)"),
     source.indexOf('// --- Pose de la signature')
   );
   assert.ok(blocControles.length > 0, 'le bloc de contrôle groupé est présent');
@@ -87,5 +86,5 @@ test('le contrôleur populate les photos des lignes et renvoie les cibles d\'upl
     'la validation ne doit dépendre d\'aucune photo'
   );
   assert.match(blocControles, /ETATS_VALIDES\.includes\(controle\.etat\)/);
-  assert.match(blocControles, /typeof controle\.conforme !== 'boolean'/);
+  assert.doesNotMatch(blocControles, /conforme/);
 });

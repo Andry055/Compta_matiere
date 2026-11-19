@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MaterialEntry } from "./MaterialEntry";
 import { ENTREE_ADMIN_VIDE, type EntreeRecord } from "../lib/movements";
 import { fetchEntreesDetail } from "../lib/api";
@@ -128,10 +128,48 @@ describe("Arrivée Matériel — ouverture d'une pièce demandée par la notific
     render(<MaterialEntry user={utilisateur("magasinier")} />);
 
     // L'écran attend un choix : les deux pièces sont listées, aucune ouverte.
+    // (La liste affiche aussi les désignations : son absence de l'écran de
+    // contrôle est donc le seul témoin fiable d'une pièce non ouverte.)
     expect(await screen.findByText("ENT-2026-001")).toBeTruthy();
     expect(screen.getByText("ENT-2026-002")).toBeTruthy();
-    expect(document.body.textContent).not.toContain("Clavier AZERTY");
+    expect(screen.queryByText("Contrôle physique des articles")).toBeNull();
+  });
+
+  it("le bouton Traiter ouvre directement le contrôle physique des articles", async () => {
+    render(<MaterialEntry user={utilisateur("magasinier")} />);
+
+    const ligne = await screen.findByRole("row", { name: /ENT-2026-001/ });
+    fireEvent.click(within(ligne).getByRole("button", { name: /Traiter/ }));
+
+    expect(await screen.findByText("Contrôle physique des articles")).toBeTruthy();
+    expect(document.body.textContent).toContain("Clavier AZERTY");
     expect(document.body.textContent).not.toContain("Souris sans fil");
+  });
+
+  it("propose de saisir les articles quand l'entrée n'en a aucun", async () => {
+    vi.mocked(fetchEntreesDetail).mockResolvedValue({
+      ok: true,
+      entrees: [
+        entree({
+          id: "doc-1",
+          reference: "ENT-2026-001",
+          lignes: [],
+        }),
+        entree({
+          id: "doc-2",
+          reference: "ENT-2026-002",
+        }),
+      ],
+    });
+    render(<MaterialEntry user={utilisateur("magasinier")} />);
+
+    const ligne = await screen.findByRole("row", { name: /ENT-2026-001/ });
+    fireEvent.click(within(ligne).getByRole("button", { name: /Traiter/ }));
+
+    // La pièce reste contrôlable : le magasinier saisit ce qui a été livré
+    // (les lignes créées côté serveur ouvrent ensuite le contrôle physique).
+    expect(await screen.findByText("Saisir les articles reçus")).toBeTruthy();
+    expect(document.body.textContent).toContain("Enregistrer et contrôler");
   });
 
   it("ouvre la pièce visée par la notification de la cloche", async () => {

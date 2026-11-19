@@ -74,7 +74,7 @@ export function StaffSidebar({ activeSection, onSectionChange, user, isMobile = 
             <span className="cm-brand-mark">
               <Package className="h-5 w-5" />
             </span>
-            <span className="cm-title text-base text-sidebar-foreground">AssetTrack</span>
+            <span className="cm-title text-base text-sidebar-foreground">ComptaMatiere</span>
           </div>
           {isMobile && onClose && (
             <button

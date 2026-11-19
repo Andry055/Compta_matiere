@@ -18,13 +18,16 @@ vi.mock("./api", async (importOriginal) => {
     countSortiesPourPreparation: vi.fn(),
     countSortiesASignerDepositaire: vi.fn(),
     fetchOrdresPourAlertes: vi.fn(),
+    fetchOrdresASignerDepositaire: vi.fn(),
     fetchAllSortiesOrThrow: vi.fn(),
   };
 });
 
 const api = await import("./api");
 const compteur = api.countSortiesPourPreparation as unknown as ReturnType<typeof vi.fn>;
+const compteurDepositaire = api.countSortiesASignerDepositaire as unknown as ReturnType<typeof vi.fn>;
 const alertes = api.fetchOrdresPourAlertes as unknown as ReturnType<typeof vi.fn>;
+const alertesDepositaire = api.fetchOrdresASignerDepositaire as unknown as ReturnType<typeof vi.fn>;
 const detail = api.fetchAllSortiesOrThrow as unknown as ReturnType<typeof vi.fn>;
 
 function ordre(id: string): SortieRecord {
@@ -62,7 +65,9 @@ describe("sortiesActionsStore — un seul sondage partagé", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     compteur.mockReset().mockResolvedValue(3);
+    compteurDepositaire.mockReset().mockResolvedValue(0);
     alertes.mockReset().mockResolvedValue([]);
+    alertesDepositaire.mockReset().mockResolvedValue([]);
     detail.mockReset().mockResolvedValue([]);
   });
 
@@ -189,5 +194,45 @@ describe("sortiesActionsStore — un seul sondage partagé", () => {
     alertes.mockResolvedValue([]); // les deux ordres sont signés
     await store.refresh();
     expect(store.getState().alertes).toHaveLength(0);
+  });
+
+  it("crée l'alerte dépositaire quand le magasinier a déjà signé", async () => {
+    const store = new SortiesActionsStore();
+    store.acquire({ depositaire: true });
+    await les();
+    expect(store.getState().alertesDepositaire).toEqual([]);
+
+    const sortieSigneeMagasinier = {
+      ...ordre("c"),
+      magasinier_signed: true,
+    };
+    compteurDepositaire.mockResolvedValue(1);
+    alertesDepositaire.mockResolvedValue([sortieSigneeMagasinier]);
+    await store.refresh();
+
+    expect(store.getState().totalASignerDepositaire).toBe(1);
+    expect(store.getState().alertesDepositaire).toHaveLength(1);
+    expect(store.getState().alertesDepositaire[0].references).toEqual([
+      "SOR-2026-c",
+    ]);
+  });
+
+  it("affiche aussi au premier chargement les sorties déjà préparées par le magasinier", async () => {
+    const sortieSigneeMagasinier = {
+      ...ordre("d"),
+      magasinier_signed: true,
+    };
+    compteurDepositaire.mockResolvedValue(1);
+    alertesDepositaire.mockResolvedValue([sortieSigneeMagasinier]);
+
+    const store = new SortiesActionsStore();
+    store.acquire({ depositaire: true });
+    await les();
+
+    expect(store.getState().totalASignerDepositaire).toBe(1);
+    expect(store.getState().alertesDepositaire).toHaveLength(1);
+    expect(store.getState().alertesDepositaire[0].references).toEqual([
+      "SOR-2026-d",
+    ]);
   });
 });

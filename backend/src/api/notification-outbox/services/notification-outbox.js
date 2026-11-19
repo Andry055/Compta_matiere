@@ -157,6 +157,46 @@ async function creerEntrees(app, sortieDocumentId, destinataires, role, payload)
 }
 
 /**
+ * Crée une notification persistante pour chaque utilisateur de la direction
+ * destinataire d'un transfert. Le transfert est référencé dans le payload :
+ * l'outbox ne lie ici ni sortie ni demande.
+ */
+async function creerEntreesTransfert(app, transfertDocumentId, destinataires, payload) {
+  for (const destinataire of destinataires || []) {
+    const cleUnicite = `transfert_valide:${transfertDocumentId}:${destinataire.id}`;
+    let existante;
+    try {
+      existante = await app.documents(OUTBOX_UID).findOne({
+        where: { cleUnicite },
+      });
+    } catch (e) {
+      app.log.warn(
+        `[notification-outbox] Impossible de vérifier l'idempotence "${cleUnicite}" : ${e.message}`
+      );
+    }
+    if (existante) continue;
+
+    try {
+      await app.documents(OUTBOX_UID).create({
+        data: {
+          eventType: 'transfert_valide',
+          recipientId: destinataire.id,
+          recipientRole: destinataire.roleCode || 'direction_destinataire',
+          cleUnicite,
+          payload: { ...(payload || {}), notificationId: cleUnicite },
+          status: 'pending',
+          attempts: 0,
+        },
+      });
+    } catch (e) {
+      app.log.warn(
+        `[notification-outbox] Échec de création de la notification du transfert ${transfertDocumentId} pour l'utilisateur #${destinataire.id} : ${e.message}`
+      );
+    }
+  }
+}
+
+/**
  * Type d'événement de la notification « nouvelle demande ».
  */
 const EVENT_TYPE_NOUVELLE_DEMANDE = 'nouvelle_demande';
@@ -439,6 +479,7 @@ module.exports = {
   EVENT_TYPE_NOUVELLE_DEMANDE,
   OUTBOX_UID,
   creerEntrees,
+  creerEntreesTransfert,
   creerEntreeNouvelleDemande,
   reclamerEntrees,
   envoyerEntree,

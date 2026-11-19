@@ -65,8 +65,8 @@ function entree(index: number): EntreeRecord {
   } as unknown as EntreeRecord;
 }
 
-describe("Journal comptable — pagination par 10", () => {
-  it("n'affiche que 10 écritures puis passe à la page suivante", async () => {
+describe("Journal comptable — pagination par 5", () => {
+  it("n'affiche que 5 écritures puis passe à la page suivante", async () => {
     appels.fetchEntrees.mockResolvedValue(
       Array.from({ length: 12 }, (_, i) => entree(i + 1))
     );
@@ -74,17 +74,26 @@ describe("Journal comptable — pagination par 10", () => {
     render(<Journal />);
 
     expect(
-      await screen.findByText(/Écritures 1 à 10 sur 12/)
+      await screen.findByText(/Écritures 1 à 5 sur 12/)
     ).toBeInTheDocument();
     expect(screen.getByText(/Page/)).toBeInTheDocument();
 
-    // 10 lignes seulement sur les 12 du registre.
-    expect(screen.getAllByRole("button", { name: /Détails/ })).toHaveLength(10);
-    expect(screen.queryByText("Article 11")).not.toBeInTheDocument();
+    // 5 lignes seulement sur les 12 du registre.
+    expect(screen.getAllByRole("button", { name: /Détails/ })).toHaveLength(5);
+    expect(screen.queryByText("Article 6")).not.toBeInTheDocument();
 
     const pager = screen.getByRole("navigation", {
       name: "Pagination du registre",
     });
+    fireEvent.click(within(pager).getByRole("button", { name: /Page suivante/ }));
+
+    expect(
+      await screen.findByText(/Écritures 6 à 10 sur 12/)
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /Détails/ })).toHaveLength(5);
+    expect(screen.getByText("Article 6")).toBeInTheDocument();
+    expect(screen.queryByText("Article 1")).not.toBeInTheDocument();
+
     fireEvent.click(within(pager).getByRole("button", { name: /Page suivante/ }));
 
     expect(
@@ -93,7 +102,7 @@ describe("Journal comptable — pagination par 10", () => {
     const restants = screen.getAllByRole("button", { name: /Détails/ });
     expect(restants).toHaveLength(2);
     expect(screen.getByText("Article 11")).toBeInTheDocument();
-    expect(screen.queryByText("Article 1")).not.toBeInTheDocument();
+    expect(screen.queryByText("Article 6")).not.toBeInTheDocument();
   });
 
   it("ne montre aucune commande de page quand tout tient sur une page", async () => {

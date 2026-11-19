@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, fetchMouvements } from "./api";
+import { api, fetchMouvements, mapMouvement } from "./api";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -34,12 +34,28 @@ describe("fetchMouvements — lecture de la base Strapi", () => {
         equipement: "Ordinateur portable",
         direction: "Direction Informatique",
         agent: "Agent Logistique",
-        statut: "En attente",
+        statut: "Vérifiée",
       },
     ]);
     expect(api.get).toHaveBeenCalledWith(
       "/api/mouvements",
       expect.objectContaining({ params: expect.objectContaining({ sort: "createdAt:desc" }) }),
+    );
+  });
+
+  it("restitue le libellé exact du statut enregistré en base", () => {
+    const base = {
+      id: 1,
+      reference: "SOR-2026-012",
+      type: "sortie",
+      date_mouvement: "2026-11-13",
+    } as unknown as Parameters<typeof mapMouvement>[0];
+
+    expect(mapMouvement({ ...base, statut: "en_preparation" }).statut).toBe(
+      "En préparation"
+    );
+    expect(mapMouvement({ ...base, statut: "sortie_effectuee" }).statut).toBe(
+      "Sortie effectuée"
     );
   });
 

@@ -55,6 +55,14 @@
     "justificatif": {
       "type": "string"
     },
+    "pieces_jointes": {
+      "type": "media",
+      "multiple": true,
+      "allowedTypes": [
+        "images",
+        "files"
+      ]
+    },
     "observations": {
       "type": "text"
     },

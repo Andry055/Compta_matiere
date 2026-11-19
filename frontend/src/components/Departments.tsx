@@ -18,7 +18,8 @@ import { DirectionsStructure } from "./DirectionsStructure";
 import { DirectionModal } from "./DirectionModal";
 import { EmployeeModal } from "./EmployeeModal";
 import { TransferEmployeeModal } from "./TransferEmployeeModal";
-import { fetchOrganisation } from "../lib/api";
+import { createDirection, fetchOrganisation } from "../lib/api";
+import { toast } from "sonner";
 
 interface Employee {
   id: number;
@@ -389,7 +390,13 @@ const mockDirections: Direction[] = [
   },
 ];
 
-export function Departments({ readOnly = false }: { readOnly?: boolean } = {}) {
+export function Departments({
+  readOnly = false,
+  canCreateDirection = false,
+}: {
+  readOnly?: boolean;
+  canCreateDirection?: boolean;
+} = {}) {
   const [expandedDirection, setExpandedDirection] = useState<number | null>(
     null
   );
@@ -439,20 +446,27 @@ export function Departments({ readOnly = false }: { readOnly?: boolean } = {}) {
     [key: number]: boolean;
   }>({});
 
-  // Données locales (repli si l'API est indisponible) puis chargement depuis le backend Strapi
-  const [directions, setDirections] = useState(mockDirections);
+  // Données RÉELLES : l'organigramme vient uniquement de la base Strapi.
+  // Aucune direction de démonstration n'est affichée si le serveur est
+  // injoignable : l'écran le signale et laisse la liste vide.
+  const [directions, setDirections] = useState<Direction[]>([]);
+  const [erreurChargement, setErreurChargement] = useState("");
 
   useEffect(() => {
     let isActive = true;
     fetchOrganisation()
       .then((data) => {
-        if (isActive && data.length > 0) {
-          setDirections(data);
-        }
+        if (!isActive) return;
+        setDirections(data);
+        setErreurChargement("");
       })
       .catch((error) => {
+        if (!isActive) return;
+        setErreurChargement(
+          "Impossible de charger l'organigramme depuis la base. Vérifiez que le serveur est démarré, puis rechargez la page."
+        );
         console.warn(
-          "API Strapi indisponible, utilisation des données locales :",
+          "API Strapi indisponible, aucune donnée locale affichée :",
           error?.message || error
         );
       });
@@ -512,15 +526,39 @@ export function Departments({ readOnly = false }: { readOnly?: boolean } = {}) {
     setShowDirectionModal(true);
   };
 
-  const handleSaveDirection = (directionData: Partial<Direction>) => {
+  const handleSaveDirection = async (directionData: Partial<Direction>) => {
     if (directionModalMode === "create") {
-      const newDirection: Direction = {
-        ...directionData,
-        id: Date.now(),
-        services: directionData.services || [],
-      } as Direction;
-      setDirections([...directions, newDirection]);
-      showNotification("Direction créée avec succès!", "success");
+      setIsCreatingDirection(true);
+      try {
+        await createDirection({
+          nom_direction: (directionData.name || "").trim(),
+          directeur: directionData.director || "",
+          directeur_email: directionData.directorEmail || "",
+          description: directionData.description || "",
+          localisation: directionData.location || "",
+          services: (directionData.services || []).map((service) => ({
+            nom_service: service.name,
+            responsable: service.manager,
+            responsable_email: service.managerEmail,
+            description: service.description,
+            localisation: service.location,
+          })),
+        });
+        // Relecture depuis la base : la direction et ses services reçoivent
+        // les identifiants attribués par Strapi.
+        setDirections(await fetchOrganisation());
+        showNotification("Direction créée et enregistrée en base!", "success");
+      } catch (error) {
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Création de la direction impossible.";
+        toast.error(`Création impossible : ${message}`);
+        // Rejeter pour laisser la modale ouverte et conserver la saisie.
+        throw error;
+      } finally {
+        setIsCreatingDirection(false);
+      }
     } else if (selectedDirection) {
       setDirections(
         directions.map((d) =>
@@ -760,16 +798,23 @@ export function Departments({ readOnly = false }: { readOnly?: boolean } = {}) {
             </span>
           </div>
         </div>
-        {!readOnly && (
+        {(!readOnly || canCreateDirection) && (
           <button
             onClick={handleCreateDirection}
-            className="group relative inline-flex items-center gap-3 px-6 py-3 bg-gradient-to-r from-primary to-primary/90 text-primary-foreground rounded-lg shadow-lg shadow-primary/25 transition-all duration-300 transform-gpu overflow-hidden font-medium min-w-[200px] justify-center hover:shadow-xl hover:shadow-primary/40 hover:scale-105 active:scale-95 cursor-pointer"
+            disabled={isCreatingDirection}
+            className="group relative inline-flex items-center gap-3 px-6 py-3 bg-gradient-to-r from-primary to-primary/90 text-primary-foreground rounded-lg shadow-lg shadow-primary/25 transition-all duration-300 transform-gpu overflow-hidden font-medium min-w-[200px] justify-center hover:shadow-xl hover:shadow-primary/40 hover:scale-105 active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Building2 className="h-5 w-5 group-hover:rotate-12 transition-transform duration-300" />
             <span>Nouvelle Direction</span>
           </button>
         )}
       </div>
+
+      {erreurChargement && (
+        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-900/20 dark:text-red-300">
+          {erreurChargement}
+        </div>
+      )}
 
       {/* Statistics Cards */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">

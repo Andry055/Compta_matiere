@@ -33,7 +33,8 @@
         "nouvelle_demande",
         "preparation_terminee",
         "preparation_rejetee",
-        "ordre_a_autoriser"
+        "ordre_a_autoriser",
+        "transfert_valide"
       ],
       "required": true
     },

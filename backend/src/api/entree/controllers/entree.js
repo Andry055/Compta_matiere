@@ -89,6 +89,14 @@ function badRequest(ctx, message) {
   return ctx.body;
 }
 
+function erreurInterne(ctx, message) {
+  ctx.status = 500;
+  ctx.body = {
+    error: { status: 500, name: 'ApplicationError', message },
+  };
+  return ctx.body;
+}
+
 /** Token unique pour le QR Code de l'entrée (jamais de données sensibles dedans) */
 function genererQrToken() {
   return `ENT-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`.toUpperCase();
@@ -241,7 +249,10 @@ async function findOrCreateFournisseur(strapi, nom) {
  *
  *  - direction : relation `direction` du compte utilisateur ;
  *  - service   : partie « Service » de `department` (« Direction - Service »),
- *                rapprochée d'un service EXISTANT en base (jamais inventé).
+ *                rapprochée d'un service EXISTANT en base (jamais inventé) ;
+ *  - direction (dernier recours) : direction DU SERVICE retenu — le service
+ *                est déjà rattaché à une direction en base, ce lien évite
+ *                qu'une entrée reste sans direction (« — » dans le journal).
  *
  * Les valeurs fournies explicitement par le client restent prioritaires.
  */
@@ -269,6 +280,15 @@ async function resolveStructureEntree(strapi, userId, directionDemandee, service
         });
         serviceId = services?.[0]?.documentId || null;
       }
+    }
+    // Direction déduite du SERVICE : le rattachement service → direction est
+    // déjà enregistré en base, on ne l'invente pas.
+    if (!directionId && serviceId) {
+      const service = await strapi.db.query('api::service.service').findOne({
+        where: { documentId: serviceId },
+        populate: ['direction'],
+      });
+      directionId = service?.direction?.documentId || null;
     }
   } catch (e) {
     strapi.log.warn(`[entree] Direction/service non dérivés du profil : ${e.message}`);
@@ -661,11 +681,25 @@ module.exports = guardedCoreController(createCoreController, ENTREE_UID, {
           },
         });
       } catch (e) {
-        app.log.warn(`[entree] Ligne ${i + 1} non créée : ${e.message}`);
+        app.log.error(`[entree] Ligne ${i + 1} non créée : ${e.message}`);
+        return erreurInterne(
+          ctx,
+          `L'entrée a été créée mais reste incomplète : la ligne ${i + 1} n'a pas pu être enregistrée. Vérifiez cette entrée avant de réessayer.`
+        );
       }
     }
 
     const entreeComplete = await loadEntree(app, entree.documentId);
+    const lignesAssociees = entreeComplete?.lignes ?? [];
+    if (lignesAssociees.length !== lignes.length) {
+      app.log.error(
+        `[entree] Entrée ${entree.documentId} : ${lignes.length} ligne(s) demandée(s), ${lignesAssociees.length} rattachée(s).`
+      );
+      return erreurInterne(
+        ctx,
+        "L'entrée a été créée mais ses articles ne sont pas correctement rattachés. Vérifiez cette entrée avant de réessayer."
+      );
+    }
     const createur =
       (ctx.state && ctx.state.user && (ctx.state.user.username || ctx.state.user.email)) ||
       body.responsable ||
@@ -762,7 +796,7 @@ module.exports = guardedCoreController(createCoreController, ENTREE_UID, {
 
     // --- Étape 2 : contrôle par article groupé avec la signature -------------
     // Le flux « Arrivée matériel » envoie la signature chef_service_1 ET le
-    // détail du contrôle (etat/conforme/observations par ligne) en UN SEUL
+    // détail du contrôle (etat/observations par ligne) en UN SEUL
     // appel : les lignes sont mises à jour AVANT de poser la signature
     // (tout ou rien — jamais un état intermédiaire incohérent). Sans
     // `controles` dans le corps, comportement historique inchangé
@@ -777,14 +811,13 @@ module.exports = guardedCoreController(createCoreController, ENTREE_UID, {
           (c) => Number(c && c.numero_ordre) === Number(ligne.numero_ordre)
         );
         const etatValide = controle && ETATS_VALIDES.includes(controle.etat);
-        if (!etatValide || typeof controle.conforme !== 'boolean') {
+        if (!etatValide) {
           manquants.push(ligne.designation || `Ligne ${ligne.numero_ordre}`);
           continue;
         }
         misesAJour.push({
           documentId: ligne.documentId,
           etat: controle.etat,
-          conforme: controle.conforme,
           observations:
             typeof controle.observations === 'string' && controle.observations.trim()
               ? controle.observations.trim()
@@ -796,8 +829,8 @@ module.exports = guardedCoreController(createCoreController, ENTREE_UID, {
           designation: ligne.designation || null,
         });
       }
-      // Pas de valeur par défaut silencieuse : toute ligne sans etat/conforme
-      // explicites refuse la signature entière.
+      // Pas de valeur par défaut silencieuse : toute ligne sans état explicite
+      // refuse la signature entière.
       if (manquants.length > 0) {
         return badRequest(
           ctx,
@@ -806,7 +839,7 @@ module.exports = guardedCoreController(createCoreController, ENTREE_UID, {
       }
       try {
         for (const maj of misesAJour) {
-          const data = { etat: maj.etat, conforme: maj.conforme };
+          const data = { etat: maj.etat };
           if (maj.observations) data.observations = maj.observations;
           await app.documents(LIGNE_UID).update({ documentId: maj.documentId, data });
         }
@@ -872,6 +905,148 @@ module.exports = guardedCoreController(createCoreController, ENTREE_UID, {
         lignesPhotos: ciblesPhotos,
       },
     };
+  },
+
+  /**
+   * POST /api/entrees/:documentId/lignes
+   * Ajoute les articles d'une entrée qui n'en a AUCUN (pièce reçue sans
+   * saisie préalable des lignes) : sans eux, l'écran « Contrôle physique des
+   * articles » du magasinier n'a rien à présenter et la pièce reste bloquée
+   * dans « À traiter ».
+   *
+   * Garde-fous : authentification + rôle (jamais Demandeur ni Admin), entrée
+   * existante, non validée / non rejetée, et AUCUNE ligne déjà rattachée —
+   * l'endpoint ne sert qu'à combler une pièce vide, jamais à modifier des
+   * articles existants (le contrôle se fait alors sur la fiche en place).
+   */
+  async ajouterLignes(ctx) {
+    const app = strapi;
+    const { documentId } = ctx.params;
+    const user = ctx.state && ctx.state.user;
+
+    if (!user || !user.id) {
+      return forbid(ctx, 'Authentification requise.', 401);
+    }
+    const code = (await getRoleCode(app, user.id)).toLowerCase();
+    if (code === DEMANDEUR_ROLE) {
+      return forbid(ctx, "Votre rôle (Demandeur) ne permet pas d'ajouter des articles à une entrée.");
+    }
+    if (code === ADMIN_ROLE) {
+      return forbid(
+        ctx,
+        "Le compte administrateur est en consultation seule : il ne peut pas ajouter d'articles."
+      );
+    }
+
+    const body = (ctx.request.body && ctx.request.body.data) || ctx.request.body || {};
+    const lignes = Array.isArray(body.lignes) ? body.lignes : [];
+    if (lignes.length === 0) {
+      return badRequest(ctx, 'Au moins un article est requis.');
+    }
+
+    const entree = await loadEntree(app, documentId);
+    if (!entree) {
+      ctx.status = 404;
+      ctx.body = { error: { status: 404, name: 'NotFound', message: 'Entrée introuvable.' } };
+      return ctx.body;
+    }
+    if (entree.statut === 'validee' || entree.statut === 'rejetee') {
+      return badRequest(ctx, 'Une entrée validée ou rejetée ne peut plus recevoir d\'articles.');
+    }
+    if ((entree.lignes || []).length > 0) {
+      return badRequest(
+        ctx,
+        'Cette entrée contient déjà des articles : le contrôle physique se fait sur les lignes existantes.'
+      );
+    }
+
+    // Validation AVANT toute écriture : une liste invalide ne doit pas laisser
+    // une entrée à moitié complétée.
+    let propres;
+    try {
+      propres = lignes.map((ligne, i) => {
+        const designation = String(ligne && ligne.designation ? ligne.designation : '').trim();
+        const quantite = Number(ligne && ligne.quantite);
+        const prix = Number(ligne && ligne.valeur_unitaire);
+        if (!designation) {
+          throw new Error(`Article ${i + 1} : la désignation est obligatoire.`);
+        }
+        if (!Number.isFinite(quantite) || quantite <= 0) {
+          throw new Error(`Article ${i + 1} : la quantité doit être supérieure à 0.`);
+        }
+        if (!Number.isFinite(prix) || prix <= 0) {
+          throw new Error(`Article ${i + 1} : le prix unitaire doit être strictement positif.`);
+        }
+        return {
+          ...ligne,
+          designation,
+          quantite,
+          valeur_unitaire: prix,
+          montant: Math.round(quantite * prix * 100) / 100,
+        };
+      });
+    } catch (e) {
+      return badRequest(ctx, e.message);
+    }
+
+    try {
+      for (let i = 0; i < propres.length; i += 1) {
+        const ligne = propres[i];
+        let materielId = ligne.materiel_id || null;
+        if (!materielId) {
+          const existant = await findMaterielByDesignation(app, ligne.designation);
+          if (existant) {
+            materielId = existant.documentId;
+          } else {
+            const fiche = await app.documents(MATERIEL_UID).create({
+              data: {
+                designation: ligne.designation,
+                nomenclature: ligne.nomenclature || null,
+                valeur_unitaire: ligne.valeur_unitaire,
+                quantite_stock: 0,
+                statut: 'en_stock',
+              },
+            });
+            materielId = fiche.documentId;
+          }
+        }
+
+        await app.documents(LIGNE_UID).create({
+          data: {
+            entree: documentId,
+            materiel: materielId,
+            numero_ordre: i + 1,
+            designation: ligne.designation,
+            reference: ligne.reference || null,
+            espece: ligne.espece || null,
+            unite: ligne.unite || 'unité',
+            quantite: ligne.quantite,
+            valeur_unitaire: ligne.valeur_unitaire,
+            montant: ligne.montant,
+            nomenclature: ligne.nomenclature || null,
+            piece_justificative: ligne.piece_justificative || null,
+            observations: ligne.observations || null,
+          },
+        });
+      }
+    } catch (e) {
+      app.log.error(`[entree] Articles non ajoutés à ${documentId} : ${e.message}`);
+      return badRequest(ctx, e.message);
+    }
+
+    const total = Math.round(propres.reduce((s, l) => s + l.montant, 0) * 100) / 100;
+    await app.documents(ENTREE_UID).update({ documentId, data: { total } });
+
+    const finale = await loadEntree(app, documentId);
+    if (!finale || (finale.lignes || []).length !== propres.length) {
+      return erreurInterne(
+        ctx,
+        "Les articles n'ont pas pu être rattachés à l'entrée. Vérifiez cette entrée avant de réessayer."
+      );
+    }
+
+    ctx.status = 201;
+    return { data: finale };
   },
 
   /**

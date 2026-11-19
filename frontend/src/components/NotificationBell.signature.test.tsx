@@ -9,6 +9,15 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { NotificationBell } from "./NotificationBell";
 import type { User } from "../App";
 
+vi.mock("../lib/notifications", () => ({
+  dismissNotification: vi.fn(),
+  getDismissedNotificationIds: vi.fn(() => []),
+  getNotifications: vi.fn(() => []),
+  getUnreadNotifications: vi.fn(() => []),
+  markAllNotificationsRead: vi.fn(),
+  markNotificationRead: vi.fn(),
+}));
+
 vi.mock("../lib/api", () => ({
   fetchEntrees: vi.fn(async () => []),
   fetchOrdresValidesPourDepositaire: vi.fn(async () => []),
@@ -72,6 +81,9 @@ describe("Cloche — notification « le magasinier a validé la sortie »", () =
   it("affiche l'ordre à signer et compte l'action en attente", () => {
     render(<NotificationBell user={depositaire} />);
 
+    expect(
+      screen.getByTitle("Mes notifications").querySelector(".cm-num")?.textContent,
+    ).toBe("1");
     fireEvent.click(screen.getByTitle("Mes notifications"));
 
     // Section « En attente — Dépositaire » : l'ordre validé par le magasinier.

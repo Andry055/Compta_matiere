@@ -408,7 +408,7 @@ async function genererPdf(lignes, options = {}) {
     layout: 'landscape',
     margins: { top: 30, bottom: 42, left: 32, right: 32 },
     bufferPages: true,
-    info: { Title: TITRE, Author: 'AssetTrack' },
+    info: { Title: TITRE, Author: 'ComptaMatiere' },
   });
 
   const morceaux = [];
@@ -497,7 +497,7 @@ async function genererPdf(lignes, options = {}) {
       .fontSize(7)
       .fillColor('#64748b')
       .text(
-        `AssetTrack — Journal comptable · page ${i + 1}/${plage.count}`,
+        `ComptaMatiere — Journal comptable · page ${i + 1}/${plage.count}`,
         margeGauche,
         doc.page.height - 26,
         { width: largeurTotale, align: 'center', lineBreak: false }
@@ -514,7 +514,7 @@ async function genererPdf(lignes, options = {}) {
 
 async function genererXlsx(lignes, options = {}) {
   const classeur = new ExcelJS.Workbook();
-  classeur.creator = 'AssetTrack';
+  classeur.creator = 'ComptaMatiere';
   classeur.created = new Date();
   const feuille = classeur.addWorksheet('Journal comptable', {
     views: [{ state: 'frozen', ySplit: 6, showGridLines: false }],
@@ -626,7 +626,7 @@ async function genererXlsx(lignes, options = {}) {
   });
 
   feuille.headerFooter.oddFooter =
-    '&L&8AssetTrack — Journal comptable&R&8Page &P / &N';
+    '&L&8ComptaMatiere — Journal comptable&R&8Page &P / &N';
 
   const buffer = await classeur.xlsx.writeBuffer();
   return Buffer.from(buffer);

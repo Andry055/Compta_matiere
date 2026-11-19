@@ -117,7 +117,7 @@ export async function genererExcelSortiesDistribution(
   sorties: SortieRecord[]
 ): Promise<void> {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "AssetTrack";
+  workbook.creator = "ComptaMatiere";
   workbook.created = new Date();
   const worksheet = workbook.addWorksheet("Ordres de distribution", {
     pageSetup: { paperSize: 9, orientation: "landscape", fitToPage: true },

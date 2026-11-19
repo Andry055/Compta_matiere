@@ -1,10 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Card,
   CardContent,
@@ -36,16 +30,10 @@ import {
   Filter,
   Eye,
   Package,
-  TrendingUp,
   AlertTriangle,
-  Calendar,
-  Euro,
-  Hash,
-  Building,
   Grid3X3,
   List,
   RefreshCw,
-  ArrowUpFromLine,
   FileSpreadsheet,
   FileDown,
   Edit,
@@ -63,6 +51,7 @@ import {
   fetchEntreeParId,
   fetchEntrees,
   fetchEntreesDetail,
+  fetchSortieParDocumentId,
   fetchSorties,
   fetchMaterialsOrThrow,
   type EchecApi,
@@ -71,6 +60,10 @@ import {
   construireOrdreEntree,
   genererPdfOrdreEntree,
 } from "../lib/ordreDocument";
+import {
+  genererPdfBonSortie,
+  modeleBonSortie,
+} from "../lib/bonSortieDocument";
 import { MaterialPhoto } from "./MaterialPhoto";
 import { toast } from "sonner";
 
@@ -417,9 +410,9 @@ export function Journal({ role }: { role?: string }) {
   });
 
   // ---------------------------------------------------------------------------
-  // Pagination du registre — 10 écritures par page
+  // Pagination du registre — 5 écritures par page
   // ---------------------------------------------------------------------------
-  const TAILLE_PAGE = 10;
+  const TAILLE_PAGE = 5;
   const [page, setPage] = useState(1);
   const nombrePages = Math.max(1, Math.ceil(lignesTriees.length / TAILLE_PAGE));
   const pageCourante = Math.min(page, nombrePages);
@@ -565,19 +558,17 @@ export function Journal({ role }: { role?: string }) {
   return (
     <div className="p-3 sm:p-6 space-y-4 sm:space-y-6">
       {/* En-tête de page */}
-      <header className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div className="min-w-0">
+      <header className="cm-jrn-header">
+        <div className="cm-jrn-heading">
           <p className="cm-eyebrow cm-eyebrow-accent mb-2">Comptabilité matière</p>
-          <h1 className="cm-title text-3xl sm:text-4xl mb-2">
-            Journal de Comptabilité Matière
-          </h1>
-          <p className="cm-subtitle max-w-3xl">
+          <h1 className="cm-jrn-title">Journal de Comptabilité Matière</h1>
+          <p className="cm-jrn-subtitle">
             Registre officiel des mouvements, alimenté par la base de données :
             entrées validées (3 signatures) et sorties comptabilisées.
           </p>
         </div>
-        <div className="flex flex-col items-start gap-2 lg:items-end lg:pt-1">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="cm-jrn-headbar">
+          <div className="cm-jrn-syncbar">
             <span className="cm-jrn-sync">
               {derniereSync
                 ? `Synchronisé à ${derniereSync.toLocaleTimeString("fr-FR", {
@@ -603,27 +594,31 @@ export function Journal({ role }: { role?: string }) {
             </Button>
           </div>
           {peutExporter && (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
+            <div
+              className="cm-jrn-exportgroup"
+              role="group"
+              aria-label="Exporter le registre"
+            >
+              <button
+                type="button"
                 onClick={() => void voirPDF()}
                 disabled={chargement || lignesTriees.length === 0}
                 title="Ouvrir le PDF du registre dans un nouvel onglet"
-                className="gap-1.5"
+                className="cm-jrn-exportbtn"
               >
                 <Eye className="h-3.5 w-3.5" aria-hidden />
                 Voir PDF
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
+              </button>
+              <button
+                type="button"
                 onClick={() => void exporterPDF()}
                 disabled={
-                  chargement || exportEnCours === "pdf" || lignesTriees.length === 0
+                  chargement ||
+                  exportEnCours === "pdf" ||
+                  lignesTriees.length === 0
                 }
                 title="Télécharger le registre affiché en PDF (généré par le serveur)"
-                className="gap-1.5"
+                className="cm-jrn-exportbtn"
               >
                 <FileDown
                   className={`h-3.5 w-3.5 ${
@@ -632,10 +627,9 @@ export function Journal({ role }: { role?: string }) {
                   aria-hidden
                 />
                 Export PDF
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
+              </button>
+              <button
+                type="button"
                 onClick={() => void exporterExcel()}
                 disabled={
                   chargement ||
@@ -643,7 +637,7 @@ export function Journal({ role }: { role?: string }) {
                   lignesTriees.length === 0
                 }
                 title="Télécharger le registre affiché en classeur Excel (.xlsx, généré par le serveur)"
-                className="gap-1.5"
+                className="cm-jrn-exportbtn"
               >
                 <FileSpreadsheet
                   className={`h-3.5 w-3.5 ${
@@ -652,7 +646,7 @@ export function Journal({ role }: { role?: string }) {
                   aria-hidden
                 />
                 Export Excel
-              </Button>
+              </button>
             </div>
           )}
         </div>
@@ -691,168 +685,73 @@ export function Journal({ role }: { role?: string }) {
 
       {/* Indicateurs — calculés sur les écritures réellement comptabilisées */}
       {!chargement && !erreurApi && (
-        <div className="grid gap-3 sm:gap-4 grid-cols-2 lg:grid-cols-5">
+        <div className="cm-jrn-kpis">
+          <div className="cm-jrn-kpi cm-jrn-kpi-hero">
+            <span className="cm-jrn-kpi-label">Valeur totale</span>
+            <span
+              className="cm-jrn-kpi-value"
+              title={formatAr(statsRegistre.totalValeurEntrees)}
+            >
+              {formatArCompact(statsRegistre.totalValeurEntrees)}
+            </span>
+            <span className="cm-jrn-kpi-foot">Entrées validées</span>
+          </div>
           {[
             {
-              label: "Total Entrées",
+              label: "Total entrées",
               value: NOMBRE_FR.format(nombreEntrees),
-              icon: BookOpen,
-              accent: "var(--cm-accent)",
               foot: "Écritures validées",
+              variante: "",
             },
             {
-              label: "Total Sorties",
+              label: "Total sorties",
               value: NOMBRE_FR.format(nombreSorties),
-              icon: ArrowUpFromLine,
-              accent: "var(--cm-danger)",
               foot: "Validées logistique",
-            },
-            {
-              label: "Valeur Totale",
-              value: formatArCompact(statsRegistre.totalValeurEntrees),
-              title: formatAr(statsRegistre.totalValeurEntrees),
-              icon: Euro,
-              accent: "var(--cm-success)",
-              foot: "Entrées validées",
+              variante: "cm-jrn-kpi-sortie",
             },
             {
               label: "Écritures",
               value: NOMBRE_FR.format(registre.length),
-              icon: TrendingUp,
-              accent: "var(--cm-accent-soft)",
               foot: "Lignes au registre",
+              variante: "",
             },
             {
               label: "En cours",
               value: NOMBRE_FR.format(entreesEnCour.length),
-              icon: AlertTriangle,
-              accent: "var(--cm-accent-2)",
               foot: "Non comptabilisées",
+              variante: "cm-jrn-kpi-warn",
             },
-          ].map((carte) => {
-            const Icon = carte.icon;
-            return (
-              <div
-                key={carte.label}
-                className="cm-kpi cm-kpi-compact"
-                style={
-                  { ["--cm-kpi-accent" as string]: carte.accent } as CSSProperties
-                }
-              >
-                <div className="flex items-start gap-3">
-                  <span className="cm-kpi-icon">
-                    <Icon className="h-4 w-4" aria-hidden />
-                  </span>
-                  <div className="cm-kpi-body min-w-0">
-                    <span className="cm-metric-label truncate">
-                      {carte.label}
-                    </span>
-                    <span
-                      className="cm-kpi-value text-xl"
-                      title={carte.title ?? String(carte.value)}
-                    >
-                      {carte.value}
-                    </span>
-                    <span className="cm-kpi-foot text-[11px] text-muted-foreground truncate hidden sm:block">
-                      {carte.foot}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+          ].map((carte) => (
+            <div
+              key={carte.label}
+              className={`cm-jrn-kpi ${carte.variante}`.trim()}
+            >
+              <span className="cm-jrn-kpi-label">{carte.label}</span>
+              <span className="cm-jrn-kpi-value">{carte.value}</span>
+              <span className="cm-jrn-kpi-foot">{carte.foot}</span>
+            </div>
+          ))}
         </div>
       )}
 
       {/* Onglets : Registre / Non comptabilisées */}
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as typeof activeTab)}>
-        <TabsList className="h-auto bg-muted/60 p-1 rounded-lg">
-          <TabsTrigger
-            value="registre"
-            className="rounded-md px-3 py-1.5 data-[state=active]:bg-background data-[state=active]:shadow-sm"
-          >
+        <TabsList className="cm-jrn-tabs">
+          <TabsTrigger value="registre" className="cm-jrn-tab">
             Registre officiel
-            <Badge variant="secondary" className="ml-2 px-1.5 py-0 text-[10px]">
-              {registre.length}
-            </Badge>
+            <span className="cm-jrn-tab-count">{registre.length}</span>
           </TabsTrigger>
-          <TabsTrigger
-            value="enoncomptees"
-            className="rounded-md px-3 py-1.5 data-[state=active]:bg-background data-[state=active]:shadow-sm"
-          >
+          <TabsTrigger value="enoncomptees" className="cm-jrn-tab">
             Non comptabilisées
-            <Badge variant="secondary" className="ml-2 px-1.5 py-0 text-[10px]">
-              {entreesEnCour.length}
-            </Badge>
+            <span className="cm-jrn-tab-count">{entreesEnCour.length}</span>
           </TabsTrigger>
         </TabsList>
 
         {/* ---- Onglet Registre officiel ---- */}
         <TabsContent value="registre" className="mt-4">
-          <Card className="cm-panel">
-            <CardHeader>
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <CardTitle className="text-lg flex items-center gap-2">
-                    <BookOpen className="h-5 w-5 text-primary" aria-hidden />
-                    Registre officiel
-                  </CardTitle>
-                  <CardDescription>
-                    Écritures validées et sorties comptabilisées (3ᵉ signature du
-                    chef logistique), triées par date de validation (la plus
-                    récente en premier).
-                  </CardDescription>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant={showFilters ? "default" : "outline"}
-                    size="sm"
-                    onClick={() => setShowFilters(!showFilters)}
-                    aria-expanded={showFilters}
-                    aria-controls="journal-filtres-avances"
-                  >
-                    <Filter className="h-4 w-4 mr-2" aria-hidden />
-                    Filtres
-                  </Button>
-                  <div
-                    className="flex items-center gap-1 rounded-lg border border-border p-1"
-                    role="group"
-                    aria-label="Mode d'affichage du registre"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setViewMode("table")}
-                      aria-pressed={viewMode === "table"}
-                      aria-label="Afficher le registre en tableau"
-                      title="Affichage en tableau"
-                      className={`p-2 rounded transition-colors ${
-                        viewMode === "table"
-                          ? "bg-primary text-primary-foreground"
-                          : "hover:bg-muted"
-                      }`}
-                    >
-                      <List className="h-4 w-4" aria-hidden />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setViewMode("grid")}
-                      aria-pressed={viewMode === "grid"}
-                      aria-label="Afficher le registre en cartes"
-                      title="Affichage en cartes"
-                      className={`p-2 rounded transition-colors ${
-                        viewMode === "grid"
-                          ? "bg-primary text-primary-foreground"
-                          : "hover:bg-muted"
-                      }`}
-                    >
-                      <Grid3X3 className="h-4 w-4" aria-hidden />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {/* Filtre par sens + recherche */}
+          <Card className="cm-panel cm-jrn-panel">
+            <CardContent className="space-y-4 p-4 sm:p-5">
+              {/* Barre d'outils : filtres, recherche et mode d'affichage */}
               <div className="cm-jrn-toolbar">
                 <div
                   className="cm-jrn-pills"
@@ -885,18 +784,57 @@ export function Journal({ role }: { role?: string }) {
                     );
                   })}
                 </div>
-                <div className="cm-jrn-search">
-                  <Search
-                    className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground"
-                    aria-hidden
-                  />
-                  <Input
-                    aria-label="Rechercher une écriture"
-                    placeholder="Rechercher une écriture…"
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    className="pl-10"
-                  />
+                <div className="cm-jrn-tools">
+                  <div className="cm-jrn-search">
+                    <Search
+                      className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground"
+                      aria-hidden
+                    />
+                    <Input
+                      aria-label="Rechercher une écriture"
+                      placeholder="Rechercher une écriture…"
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                      className="pl-10"
+                    />
+                  </div>
+                  <Button
+                    variant={showFilters ? "default" : "outline"}
+                    size="sm"
+                    onClick={() => setShowFilters(!showFilters)}
+                    aria-expanded={showFilters}
+                    aria-controls="journal-filtres-avances"
+                    className="gap-1.5"
+                  >
+                    <Filter className="h-3.5 w-3.5" aria-hidden />
+                    Filtres
+                  </Button>
+                  <div
+                    className="cm-jrn-viewtoggle"
+                    role="group"
+                    aria-label="Mode d'affichage du registre"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setViewMode("table")}
+                      aria-pressed={viewMode === "table"}
+                      aria-label="Afficher le registre en tableau"
+                      title="Affichage en tableau"
+                      className="cm-jrn-viewbtn"
+                    >
+                      <List className="h-4 w-4" aria-hidden />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setViewMode("grid")}
+                      aria-pressed={viewMode === "grid"}
+                      aria-label="Afficher le registre en cartes"
+                      title="Affichage en cartes"
+                      className="cm-jrn-viewbtn"
+                    >
+                      <Grid3X3 className="h-4 w-4" aria-hidden />
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -1060,7 +998,7 @@ export function Journal({ role }: { role?: string }) {
                     ? "Aucune écriture affichée"
                     : `Écritures ${premierIndice + 1} à ${
                         premierIndice + lignesPage.length
-                      } sur ${lignesTriees.length} — 10 par page`}
+                      } sur ${lignesTriees.length} — 5 par page`}
                 </span>
                 <div className="flex flex-wrap items-center gap-3">
                   <span>
@@ -1111,10 +1049,10 @@ export function Journal({ role }: { role?: string }) {
 
         {/* ---- Onglet Non comptabilisées ---- */}
         <TabsContent value="enoncomptees" className="mt-4">
-          <Card>
+          <Card className="cm-panel cm-jrn-panel">
             <CardHeader>
-              <CardTitle className="text-lg flex items-center gap-2">
-                <AlertTriangle className="h-5 w-5 text-amber-600" />
+              <CardTitle className="cm-jrn-pending-title text-lg flex items-center gap-2">
+                <AlertTriangle className="h-5 w-5" aria-hidden />
                 Non comptabilisées
               </CardTitle>
               <CardDescription>
@@ -1399,36 +1337,108 @@ async function exporterOrdreEntreePdf(sourceId: string): Promise<void> {
   }
 }
 
-function BoutonOrdreEntreePdf({
+/** Bon de sortie / garde-réception d'une écriture de sortie : l'ordre est relu
+ *  depuis la base (lignes, valorisation, signatures des trois rôles,
+ *  détenteur) avant génération, puis téléchargé directement — même geste que
+ *  l'ordre d'entrée. */
+async function exporterBonSortiePdf(sourceId: string): Promise<void> {
+  try {
+    const sortie = await fetchSortieParDocumentId(sourceId);
+    if (!sortie) {
+      toast.error(
+        "Ordre de sortie introuvable : le bon ne peut pas être généré."
+      );
+      return;
+    }
+    await genererPdfBonSortie(modeleBonSortie(sortie));
+    toast.success(`Bon de sortie ${sortie.reference} exporté en PDF`);
+  } catch {
+    toast.error("Impossible de générer le Bon de sortie en PDF.");
+  }
+}
+
+/** Groupe d'actions d'une écriture — même rendu en tableau et en cartes :
+ *  trois cellules de 44 px, Détails actif, Modifier figé, PDF accentué et
+ *  téléchargé directement (ordre d'entrée pour une entrée, bon de sortie pour
+ *  une sortie). */
+function ActionsLigne({
   ligne,
-  pleineLargeur = false,
-  compact = false,
+  onViewDetails,
 }: {
   ligne: JournalLigne;
-  pleineLargeur?: boolean;
-  compact?: boolean;
+  onViewDetails: (ligne: JournalLigne) => void;
 }) {
-  if (ligne.sens !== "Entrée" || !ligne.sourceId) return null;
+  const estEntree = ligne.sens === "Entrée";
+  const pdfDisponible = Boolean(ligne.sourceId);
+  const [exportEnCours, setExportEnCours] = useState(false);
+
+  async function lancerExportPdf() {
+    if (!ligne.sourceId || exportEnCours) return;
+    setExportEnCours(true);
+    try {
+      if (estEntree) {
+        await exporterOrdreEntreePdf(ligne.sourceId);
+      } else {
+        await exporterBonSortiePdf(ligne.sourceId);
+      }
+    } finally {
+      setExportEnCours(false);
+    }
+  }
+
+  const libellePdf = estEntree
+    ? "Télécharger l'Ordre d'entrée en PDF"
+    : "Télécharger le Bon de sortie en PDF";
+
   return (
-    <Button
-      variant="outline"
-      size="sm"
-      onClick={() => void exporterOrdreEntreePdf(ligne.sourceId)}
-      className={
-        pleineLargeur
-          ? "w-full gap-1.5"
-          : compact
-            ? "cm-jrn-btn gap-1.5"
-            : "gap-1.5"
-      }
-      title="Télécharger l'Ordre d'entrée de cette écriture en PDF"
-      aria-label={
-        compact ? "Télécharger l'Ordre d'entrée en PDF" : undefined
-      }
+    <div
+      className="cm-jrn-actgroup"
+      role="group"
+      aria-label={`Actions de l'écriture ${ligne.numeroOrdre}`}
     >
-      <FileDown className="h-3.5 w-3.5" aria-hidden />
-      {compact ? null : "Ordre d'entrée PDF"}
-    </Button>
+      <button
+        type="button"
+        className="cm-jrn-act"
+        onClick={() => onViewDetails(ligne)}
+        title="Voir les détails"
+        aria-label={`Détails de l'écriture ${ligne.numeroOrdre}`}
+      >
+        <Eye className="h-4 w-4" aria-hidden />
+      </button>
+      {/* Consultation seule : une écriture validée est figée. */}
+      <button
+        type="button"
+        className="cm-jrn-act"
+        disabled
+        title="Écriture figée : la modification est désactivée"
+        aria-label={`Modifier l'écriture ${ligne.numeroOrdre} (indisponible)`}
+      >
+        <Edit className="h-4 w-4" aria-hidden />
+      </button>
+      {pdfDisponible ? (
+        <button
+          type="button"
+          className="cm-jrn-act cm-jrn-act-pdf"
+          onClick={() => void lancerExportPdf()}
+          disabled={exportEnCours}
+          aria-busy={exportEnCours}
+          title={libellePdf}
+          aria-label={`${libellePdf} — écriture ${ligne.numeroOrdre}`}
+        >
+          <FileDown className="h-4 w-4" aria-hidden />
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="cm-jrn-act"
+          disabled
+          title="Aucun document PDF disponible pour cette écriture"
+          aria-label={`Télécharger le PDF de l'écriture ${ligne.numeroOrdre} (indisponible)`}
+        >
+          <FileDown className="h-4 w-4" aria-hidden />
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -1480,33 +1490,13 @@ function LigneRegistreTable({
       </td>
       <td className="cm-jrn-right">
         <span className="cm-jrn-num">{ligne.quantite}</span>
-        <span className="cm-jrn-sub">unité(s)</span>
+        <span className="cm-jrn-sub">
+          {ligne.quantite > 1 ? "unités" : "unité"}
+        </span>
       </td>
       <td className="cm-jrn-amount">{formatAr(ligne.montant)}</td>
-      <td>
-        <div className="cm-jrn-actions">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => onViewDetails(ligne)}
-            className="cm-jrn-btn gap-1.5"
-          >
-            <Eye className="h-3.5 w-3.5" aria-hidden />
-            Détails
-          </Button>
-          <BoutonOrdreEntreePdf ligne={ligne} compact />
-          {/* Consultation seule : une écriture validée est figée. */}
-          <Button
-            variant="outline"
-            size="sm"
-            disabled
-            title="Cette écriture est figée ; elle ne peut pas être modifiée"
-            className="cm-jrn-btn opacity-50 cursor-not-allowed gap-1.5"
-          >
-            <Edit className="h-3.5 w-3.5" aria-hidden />
-            Modifier
-          </Button>
-        </div>
+      <td className="cm-jrn-td-actions">
+        <ActionsLigne ligne={ligne} onViewDetails={onViewDetails} />
       </td>
     </tr>
   );
@@ -1573,27 +1563,14 @@ function LigneRegistreGrid({
           </div>
         </div>
 
-        <div className="flex gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => onViewDetails(ligne)}
-            className="flex-1 gap-1.5"
-          >
-            <Eye className="h-3.5 w-3.5" />
-            Détails
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled
-            title="Cette écriture est figée ; elle ne peut pas être modifiée"
-            className="opacity-50 cursor-not-allowed"
-          >
-            <Edit className="h-3.5 w-3.5" />
-          </Button>
+        <div className="cm-jrn-card-foot">
+          <span className="cm-jrn-sub">
+            {ligne.pieceJustificative
+              ? `Pièce ${ligne.pieceJustificative}`
+              : ligne.numeroOrdre}
+          </span>
+          <ActionsLigne ligne={ligne} onViewDetails={onViewDetails} />
         </div>
-        <BoutonOrdreEntreePdf ligne={ligne} pleineLargeur />
       </CardContent>
     </Card>
   );

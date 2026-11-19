@@ -82,7 +82,8 @@ const ONGLETS: { id: RedditionOnglet; label: string }[] = [
 /**
  * Section « Reddition de compte » de la page Rapports.
  * Documents annuels officiels calculés depuis la base (aucune saisie).
- * Accès : dépositaire et comptable.
+ * Accès : dépositaire, comptable, logistique et admin (mêmes rôles que le
+ * garde-fou serveur `rapportsGuard.js`).
  */
 export function RedditionSection({
   user,
@@ -168,7 +169,11 @@ export function RedditionSection({
     charger()
   }, [charger])
 
-  const peutVoir = user?.role === "depositaire" || user?.role === "comptable"
+  const peutVoir =
+    user?.role === "depositaire" ||
+    user?.role === "comptable" ||
+    user?.role === "logistique" ||
+    user?.role === "admin"
   if (!peutVoir) return null
 
   const articlesDisponibles =

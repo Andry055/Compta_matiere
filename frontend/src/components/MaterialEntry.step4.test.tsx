@@ -26,7 +26,7 @@ function donneesTest(): ReceptionData {
       },
     ],
     observationsBL: "",
-    controles: [{ articleId: "ligne-1", etat: "neuf", conforme: true, remarque: "" }],
+    controles: [{ articleId: "ligne-1", etat: "neuf", remarque: "" }],
     magasinierCertifie: true,
     depositaireCertifie: false,
     journalEntryId: "ENT-2026-018",

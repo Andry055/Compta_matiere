@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowDownToLine,
   Search,
@@ -19,7 +19,6 @@ import {
 } from "lucide-react";
 import { User } from "../App";
 import {
-  entreeRecords,
   EntreeRecord,
   getStatistiquesEntrees,
   getSignatureCount,
@@ -31,10 +30,10 @@ import {
 import {
   fetchAllSortiesOrThrow,
   fetchDirections,
+  fetchEntreeParId,
   fetchEntreesDetail,
   fetchTransferts,
 } from "../lib/api";
-import { getEntreesTransfert } from "../lib/transfers";
 import { arriveesDirection } from "../lib/arriveesDirection";
 import {
   MovementDetailModal,
@@ -43,8 +42,15 @@ import {
 import { NewEntryPage } from "./NewEntryPage";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { Message } from "./ui/message";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "./ui/dialog";
 
-const PAGE_SIZE = 6;
+const PAGE_SIZE = 5;
 
 /** Total valorisé d'une entrée (colonne Montant du tableau) */
 function montantEntree(entry: EntreeRecord): number | undefined {
@@ -54,6 +60,15 @@ function montantEntree(entry: EntreeRecord): number | undefined {
   }
   return undefined;
 }
+
+/** Rôles du circuit de validation à trois signatures, dans l'ordre métier. */
+const ROLES_SIGNATURE_ENTREE: Array<
+  { key: "depositaire" | "chefService1" | "chefService2"; label: string }
+> = [
+  { key: "depositaire", label: "Dépositaire" },
+  { key: "chefService1", label: "Magasinier" },
+  { key: "chefService2", label: "Chef logistique" },
+];
 
 // Statuts affichés (règle des 3 signatures)
 const STATUTS_AFFICHAGE_ENTREE = [
@@ -97,23 +112,32 @@ export function EntriesPage({ user }: EntriesPageProps) {
   const [dateDebut, setDateDebut] = useState("");
   const [dateFin, setDateFin] = useState("");
   const [page, setPage] = useState(1);
+  const [regroupement, setRegroupement] = useState<"aucun" | "direction">(
+    "direction"
+  );
   const [selected, setSelected] = useState<EntreeRecord | null>(null);
+  // Détail des signatures : relu depuis la base (`/api/entrees/:documentId`)
+  // pour afficher les noms et dates réellement enregistrés, rôle par rôle.
+  const [signaturesPour, setSignaturesPour] = useState<EntreeRecord | null>(null);
+  const [signaturesDetail, setSignaturesDetail] = useState<EntreeRecord | null>(
+    null
+  );
+  const [signaturesChargement, setSignaturesChargement] = useState(false);
+  const [signaturesErreur, setSignaturesErreur] = useState<string | null>(null);
   const [detailTab, setDetailTab] = useState<MouvementDetailTab>("details");
   const [modalOpen, setModalOpen] = useState(false);
 
-  // Les réceptions du demandeur proviennent exclusivement de Strapi ; les
-  // autres rôles gardent le repli local historique en cas d'indisponibilité.
-  const [records, setRecords] = useState<EntreeRecord[]>(() =>
-    user?.role === "demandeur" ? [] : entreeRecords
-  );
+  // La page lit EXCLUSIVEMENT la base « Arrivée Matériel » (`/api/entrees`).
+  // Plus aucun repli sur les entrées de démonstration locales : une base
+  // injoignable doit se voir, pas afficher de fausses signatures.
+  const [records, setRecords] = useState<EntreeRecord[]>([]);
   const [dataOrigin, setDataOrigin] = useState<"chargement" | "api" | "local">(
     "chargement"
   );
   const [apiError, setApiError] = useState<string | null>(null);
   const [flash, setFlash] = useState("");
 
-  // Le Demandeur consulte en lecture seule (pas de création, pas d'export) :
-  // les signatures et la création restent réservées aux responsables habilités.
+  // Le Demandeur consulte en lecture seule (pas de création, pas d'export).
   // L'administrateur est également en consultation seule : aucune création.
   const isDemandeur = user?.role === "demandeur";
   const canCreate =
@@ -146,7 +170,7 @@ export function EntriesPage({ user }: EntriesPageProps) {
               department: user?.department || "",
               directions,
             })
-          : [...getEntreesTransfert(), ...resultat.entrees]
+          : resultat.entrees
       );
       setDataOrigin("api");
       return;
@@ -159,13 +183,9 @@ export function EntriesPage({ user }: EntriesPageProps) {
       reseau: "Le serveur est injoignable : impossible de charger les réceptions depuis la base.",
     };
     setApiError(messages[resultat.echec]);
-    if (isDemandeur) {
-      // La liste « Réceptions de votre direction » doit refléter uniquement
-      // les données serveur autorisées, jamais des entrées locales fictives.
-      setRecords([]);
-    } else {
-      setRecords([...getEntreesTransfert(), ...entreeRecords]);
-    }
+    // Tous les rôles : aucune entrée locale fictive. Seules les données
+    // serveur autorisées doivent être affichées (ici : liste vide + erreur).
+    setRecords([]);
     setDataOrigin("local");
   }, [isDemandeur, user?.department]);
 
@@ -250,7 +270,36 @@ export function EntriesPage({ user }: EntriesPageProps) {
   const startIndex = (currentPage - 1) * PAGE_SIZE;
   const visibleRows = filtered.slice(startIndex, startIndex + PAGE_SIZE);
 
-  // Page « Nouvelle entrée » dédiée
+  const resetFilters = () => {
+    setSearchTerm("");
+    setStatusFilter("Tous");
+    setCategoryFilter("Toutes");
+    setDirectionFilter("Toutes");
+    setServiceFilter("Tous");
+    setDateDebut("");
+    setDateFin("");
+    setPage(1);
+  };
+
+  const isAdminView = user?.role === "admin";
+  const groupesParDirection = useMemo(() => {
+    if (!isAdminView || regroupement !== "direction") return null;
+    const map = new Map<string, EntreeRecord[]>();
+    for (const entry of visibleRows) {
+      const cle = entry.direction && entry.direction !== "—" ? entry.direction : "Sans direction";
+      if (!map.has(cle)) map.set(cle, []);
+      map.get(cle)!.push(entry);
+    }
+    return Array.from(map.entries())
+      .sort(([a], [b]) => a.localeCompare(b, "fr"))
+      .map(([direction, entrees]) => ({ direction, entrees }));
+  }, [isAdminView, regroupement, visibleRows]);
+
+  // Page « Nouvelle entrée » dédiée.
+  //
+  // Ce retour doit rester APRÈS TOUS LES HOOKS : un early return placé plus
+  // haut sautait les useMemo ci-dessus et déclenchait « Rendered fewer hooks
+  // than expected » dès l'ouverture du formulaire.
   if (showNewEntryPage) {
     return (
       <ErrorBoundary
@@ -276,21 +325,32 @@ export function EntriesPage({ user }: EntriesPageProps) {
     );
   }
 
-  const resetFilters = () => {
-    setSearchTerm("");
-    setStatusFilter("Tous");
-    setCategoryFilter("Toutes");
-    setDirectionFilter("Toutes");
-    setServiceFilter("Tous");
-    setDateDebut("");
-    setDateFin("");
-    setPage(1);
-  };
-
   const openDetail = (entry: EntreeRecord, tab: MouvementDetailTab) => {
     setSelected(entry);
     setDetailTab(tab);
     setModalOpen(true);
+  };
+
+  const openSignatures = async (entry: EntreeRecord) => {
+    setSignaturesPour(entry);
+    setSignaturesDetail(null);
+    setSignaturesErreur(null);
+    setSignaturesChargement(true);
+    try {
+      setSignaturesDetail(await fetchEntreeParId(entry.id));
+    } catch {
+      setSignaturesErreur(
+        "Impossible de lire les signatures depuis la base. Réessayez dans un instant."
+      );
+    } finally {
+      setSignaturesChargement(false);
+    }
+  };
+
+  const fermerSignatures = () => {
+    setSignaturesPour(null);
+    setSignaturesDetail(null);
+    setSignaturesErreur(null);
   };
 
   const exportFiltered = () => {
@@ -384,10 +444,7 @@ export function EntriesPage({ user }: EntriesPageProps) {
               (isDemandeur
                 ? "Source : base Arrivée matériel (Strapi)"
                 : "Source : API Strapi (backend en ligne)")}
-            {dataOrigin === "local" &&
-              (isDemandeur
-                ? "Source : base indisponible"
-                : "Source : données locales (session/serveur indisponible)")}
+            {dataOrigin === "local" && "Source : base indisponible"}
           </div>
         </div>
         <div className="flex gap-2">
@@ -524,6 +581,24 @@ export function EntriesPage({ user }: EntriesPageProps) {
       {filtersOpen && (
         <div className="cm-panel cm-panel-solid rounded-lg p-4 sm:p-6">
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {isAdminView && (
+              <div>
+                <label className="block text-xs text-muted-foreground mb-1">
+                  Regrouper par
+                </label>
+                <select
+                  value={regroupement}
+                  onChange={(e) => {
+                    setRegroupement(e.target.value as "aucun" | "direction");
+                    setPage(1);
+                  }}
+                  className="w-full px-3 py-2 border border-border rounded-lg bg-background text-sm focus:ring-2 focus:ring-ring"
+                >
+                  <option value="aucun">Aucun (liste)</option>
+                  <option value="direction">Direction</option>
+                </select>
+              </div>
+            )}
             <div>
               <label className="block text-xs text-muted-foreground mb-1">
                 Statut
@@ -665,7 +740,7 @@ export function EntriesPage({ user }: EntriesPageProps) {
                   <th className="text-left py-3 px-3 text-sm text-muted-foreground">Quantité</th>
                   <th className="text-left py-3 px-3 text-sm text-muted-foreground">Fournisseur</th>
                   <th className="text-left py-3 px-3 text-sm text-muted-foreground">Montant</th>
-                  <th className="text-left py-3 px-3 text-sm text-muted-foreground">Direction / Service</th>
+                  <th className="text-left py-3 px-3 text-sm text-muted-foreground">Direction</th>
                   <th className="text-left py-3 px-3 text-sm text-muted-foreground">Statut</th>
                   <th className="text-left py-3 px-3 text-sm text-muted-foreground">Signatures</th>
                   <th className="text-left py-3 px-3 text-sm text-muted-foreground">Responsable</th>
@@ -673,19 +748,14 @@ export function EntriesPage({ user }: EntriesPageProps) {
                 </tr>
               </thead>
               <tbody>
-                {visibleRows.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={11}
-                      className="py-10 text-center text-sm text-muted-foreground"
-                    >
-                      {isDemandeur && records.length === 0
-                        ? "Aucune entrée disponible"
-                        : "Aucune entrée ne correspond aux critères."}
-                    </td>
-                  </tr>
-                ) : (
-                  visibleRows.map((entry) => (
+                {(() => {
+                  const lignesAffichees = visibleRows;
+                  if (lignesAffichees.length === 0) {
+                    return (
+                      <tr><td colSpan={11} className="py-10 text-center text-sm text-muted-foreground">{isDemandeur && records.length === 0 ? "Aucune entrée disponible" : "Aucune entrée ne correspond aux critères."}</td></tr>
+                    );
+                  }
+                  const renderLigne = (entry: EntreeRecord) => (
                     <tr
                       key={entry.id}
                       className="border-b border-border last:border-b-0 hover:bg-muted/30 transition-colors"
@@ -709,13 +779,11 @@ export function EntriesPage({ user }: EntriesPageProps) {
                         {formatMontant(montantEntree(entry))}
                       </td>
                       <td className="py-3 px-3 text-sm text-card-foreground max-w-[180px] truncate">
-                        {entry.direction} / {entry.service}
+                        {entry.direction || "—"}
                       </td>
                       <td className="py-3 px-3">
                         <span
-                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs ${getStatusColor(
-                            getStatutEntreeAffiche(entry)
-                          )}`}
+                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs ${getStatusColor(getStatutEntreeAffiche(entry))}`}
                         >
                           {getStatutEntreeAffiche(entry)}
                         </span>
@@ -724,28 +792,11 @@ export function EntriesPage({ user }: EntriesPageProps) {
                         {(() => {
                           const count = getSignatureCount(entry);
                           const signatures = getSignaturesEntree(entry);
-                          const title = signatures
-                            .map((s) =>
-                              s.signed
-                                ? `${s.label} : signé (${new Date(
-                                    s.date!
-                                  ).toLocaleString("fr-FR")})`
-                                : `${s.label} : en attente`
-                            )
-                            .join("\n");
+                          const title = signatures.map((s) => s.signed ? `${s.label} : signé (${new Date(s.date!).toLocaleString("fr-FR")})` : `${s.label} : en attente`).join("\n");
                           return (
-                            <span
-                              title={title}
-                              className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-mono ${
-                                count >= 3
-                                  ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400"
-                                  : count >= 1
-                                  ? "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400"
-                                  : "bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-400"
-                              }`}
-                            >
+                            <button type="button" title={title} onClick={() => void openSignatures(entry)} aria-label={`Voir les signatures de l'entrée ${entry.reference} (${count}/3)`} className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-mono transition-opacity hover:opacity-80 focus:outline-none focus:ring-2 focus:ring-ring ${count >= 3 ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400" : count >= 1 ? "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400" : "bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-400"}`}>
                               {count}/3
-                            </span>
+                            </button>
                           );
                         })()}
                       </td>
@@ -754,90 +805,63 @@ export function EntriesPage({ user }: EntriesPageProps) {
                       </td>
                       <td className="py-3 px-3">
                         <div className="flex items-center gap-1">
-                          <button
-                            title="Voir détails"
-                            onClick={() => openDetail(entry, "details")}
-                            className="p-1.5 rounded text-primary hover:bg-primary/10 transition-colors"
-                          >
-                            <Eye className="h-4 w-4" />
-                          </button>
-                          <button
-                            title="Voir historique"
-                            onClick={() => openDetail(entry, "historique")}
-                            className="p-1.5 rounded text-primary hover:bg-primary/10 transition-colors"
-                          >
-                            <History className="h-4 w-4" />
-                          </button>
-                          <button
-                            title="Consulter les documents"
-                            onClick={() => openDetail(entry, "documents")}
-                            className="p-1.5 rounded text-primary hover:bg-primary/10 transition-colors"
-                          >
-                            <FileText className="h-4 w-4" />
-                          </button>
-                          {canPrint && (
-                            <button
-                              title="Générer l'Ordre d'entrée (imprimable)"
-                              onClick={() => openDetail(entry, "signatures")}
-                              className="p-1.5 rounded text-primary hover:bg-primary/10 transition-colors"
-                            >
-                              <Printer className="h-4 w-4" />
-                            </button>
-                          )}
-                          {canExport && (
-                            <button
-                              title="Exporter"
-                              onClick={() => {
-                                setSelected(entry);
-                                setDetailTab("details");
-                                setModalOpen(true);
-                              }}
-                              className="p-1.5 rounded text-muted-foreground hover:bg-muted transition-colors"
-                            >
-                              <Download className="h-4 w-4" />
-                            </button>
-                          )}
+                          <button title="Voir détails" onClick={() => openDetail(entry, "details")} className="p-1.5 rounded text-primary hover:bg-primary/10 transition-colors"><Eye className="h-4 w-4" /></button>
+                          <button title="Voir historique" onClick={() => openDetail(entry, "historique")} className="p-1.5 rounded text-primary hover:bg-primary/10 transition-colors"><History className="h-4 w-4" /></button>
+                          <button title="Consulter les documents" onClick={() => openDetail(entry, "documents")} className="p-1.5 rounded text-primary hover:bg-primary/10 transition-colors"><FileText className="h-4 w-4" /></button>
+                          {canPrint && (<button title="Générer l'Ordre d'entrée (imprimable)" onClick={() => openDetail(entry, "signatures")} className="p-1.5 rounded text-primary hover:bg-primary/10 transition-colors"><Printer className="h-4 w-4" /></button>)}
+                          {canExport && (<button title="Exporter" onClick={() => { setSelected(entry); setDetailTab("details"); setModalOpen(true); }} className="p-1.5 rounded text-muted-foreground hover:bg-muted transition-colors"><Download className="h-4 w-4" /></button>)}
                         </div>
                       </td>
                     </tr>
-                  ))
-                )}
+                  );
+                  if (groupesParDirection) {
+                    return groupesParDirection.map((groupe) => (
+                      <Fragment key={groupe.direction}>
+                        <tr className="bg-muted/40"><td colSpan={11} className="py-2.5 px-3 text-sm font-medium text-card-foreground">{groupe.direction}<span className="ml-2 text-xs font-normal text-muted-foreground">({groupe.entrees.length} entrée{groupe.entrees.length > 1 ? "s" : ""})</span></td></tr>
+                        {groupe.entrees.map(renderLigne)}
+                      </Fragment>
+                    ));
+                  }
+                  return visibleRows.map(renderLigne);
+                })()}
               </tbody>
             </table>
           </div>
 
           {/* Pagination */}
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 mt-4">
-            <div className="text-xs text-muted-foreground">
-              {filtered.length === 0
-                ? "0 résultat"
-                : `${startIndex + 1}-${Math.min(
-                    startIndex + PAGE_SIZE,
-                    filtered.length
-                  )} sur ${filtered.length} entrées`}
+          {filtered.length > 0 && (
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 mt-4">
+              <div className="text-xs text-muted-foreground">
+                {filtered.length === 0
+                  ? "0 résultat"
+                  : `${startIndex + 1}-${Math.min(
+                      startIndex + PAGE_SIZE,
+                      filtered.length
+                    )} sur ${filtered.length} entrées`}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  disabled={currentPage === 1}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 border border-border rounded-lg text-sm text-muted-foreground hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                  Précédent
+                </button>
+                <span className="text-xs text-muted-foreground">
+                  Page {currentPage} / {totalPages}
+                </span>
+                <button
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={currentPage === totalPages}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 border border-border rounded-lg text-sm text-muted-foreground hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                >
+                  Suivant
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
             </div>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                disabled={currentPage === 1}
-                className="inline-flex items-center gap-1 px-3 py-1.5 border border-border rounded-lg text-sm text-muted-foreground hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-              >
-                <ChevronLeft className="h-4 w-4" />
-                Précédent
-              </button>
-              <span className="text-xs text-muted-foreground">
-                Page {currentPage} / {totalPages}
-              </span>
-              <button
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                disabled={currentPage === totalPages}
-                className="inline-flex items-center gap-1 px-3 py-1.5 border border-border rounded-lg text-sm text-muted-foreground hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-              >
-                Suivant
-                <ChevronRight className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
+          )}
         </div>
       </div>
 
@@ -853,6 +877,90 @@ export function EntriesPage({ user }: EntriesPageProps) {
         onClose={() => setModalOpen(false)}
       />
 
+
+      {/* Détail des signatures — noms et dates relus dans la base */}
+      <Dialog
+        open={!!signaturesPour}
+        onOpenChange={(ouvert) => {
+          if (!ouvert) fermerSignatures();
+        }}
+      >
+        <DialogContent className="cm-modal max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="cm-title">
+              Signatures de l'entrée {signaturesPour?.reference}
+            </DialogTitle>
+            <DialogDescription>
+              État enregistré dans la base pour les trois validations.
+            </DialogDescription>
+          </DialogHeader>
+
+          {signaturesChargement ? (
+            <p className="text-sm text-muted-foreground py-6 text-center">
+              Lecture des signatures depuis la base…
+            </p>
+          ) : signaturesErreur ? (
+            <Message variant="danger" size="sm" title="Signatures indisponibles">
+              {signaturesErreur}
+            </Message>
+          ) : signaturesDetail ? (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-muted-foreground">Avancement</span>
+                <span className="font-mono text-card-foreground">
+                  {getSignatureCount(signaturesDetail)}/3 signatures
+                </span>
+              </div>
+              <ul className="space-y-2">
+                {ROLES_SIGNATURE_ENTREE.map((role) => {
+                  const date = signaturesDetail.signatures?.[role.key];
+                  const nom =
+                    signaturesDetail.signataires?.[role.key] ||
+                    signaturesDetail.affectations?.[role.key];
+                  return (
+                    <li
+                      key={role.key}
+                      className={`rounded-lg border p-3 ${
+                        date
+                          ? "border-green-200 bg-green-50 dark:border-green-800 dark:bg-green-900/20"
+                          : "border-border bg-muted/20"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm text-card-foreground">
+                          {role.label}
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 text-xs ${
+                            date
+                              ? "text-green-700 dark:text-green-400"
+                              : "text-muted-foreground"
+                          }`}
+                        >
+                          {date ? (
+                            <CheckCircle2 className="h-4 w-4" />
+                          ) : (
+                            <Clock className="h-4 w-4" />
+                          )}
+                          {date ? "Signée" : "En attente"}
+                        </span>
+                      </div>
+                      <div className="mt-1 text-sm text-card-foreground">
+                        {nom || "—"}
+                      </div>
+                      <div className="text-xs text-muted-foreground">
+                        {date
+                          ? new Date(date).toLocaleString("fr-FR")
+                          : "Aucune signature enregistrée"}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ) : null}
+        </DialogContent>
+      </Dialog>
 
       {/* Message flash */}
       {flash && (

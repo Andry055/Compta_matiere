@@ -40,6 +40,7 @@ const CHAMPS = {
   company_email: 'string',
   support_email: 'string',
   max_users: 'integer',
+  mini_journal_page_size: 'integer',
 };
 
 function convertir(valeur, type) {

@@ -3,7 +3,7 @@
 // Répartition des responsabilités :
 //   Étape 1 — Dépositaire comptable : bon de livraison + articles.
 //   Étape 2 — Magasinier : BL/articles en lecture seule, il vérifie lui-même
-//             l'état et la conformité puis certifie la réception physique.
+//             l'état puis certifie la réception physique.
 //   Étape 3 — Logistique : 2ᵉ signature du circuit (chef_service_2).
 //   Étape 4 — PV de réception + certification et signature FINALE du
 //             dépositaire comptable (seul rôle éditeur de cette étape).
@@ -31,7 +31,7 @@ export const STEP_ROLE_REQUIREMENTS: Record<number, AppRole> = {
 };
 
 /** Champs de ReceptionData dont l'écriture est réservée au rôle propriétaire de l'étape.
- *  Le magasinier édite UNIQUEMENT les contrôles (état/conformité) et sa
+ *  Le magasinier édite UNIQUEMENT les contrôles d'état et sa
  *  certification à l'étape 2 ; BL et articles restent la propriété du
  *  dépositaire (étape 1).
  *  `depositaireCertifie` appartient à l'ÉTAPE 4 : c'est là que le dépositaire

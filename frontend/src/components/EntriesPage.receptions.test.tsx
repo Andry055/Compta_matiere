@@ -1,18 +1,27 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { EntriesPage } from "./EntriesPage";
 import type { EntreeRecord } from "../lib/movements";
 import type { User } from "../App";
 
 const {
   fetchEntreesDetailMock,
+  fetchEntreeParIdMock,
   transfertsMock,
   fetchTransfertsMock,
   fetchDirectionsMock,
   fetchSortiesMock,
 } = vi.hoisted(() => ({
   fetchEntreesDetailMock: vi.fn(),
+  fetchEntreeParIdMock: vi.fn(),
   transfertsMock: vi.fn(() => []),
   fetchTransfertsMock: vi.fn(async () => []),
   fetchDirectionsMock: vi.fn(async () => [
@@ -26,6 +35,7 @@ vi.mock("../lib/api", async (importOriginal) => {
   return {
     ...actual,
     fetchEntreesDetail: fetchEntreesDetailMock,
+    fetchEntreeParId: fetchEntreeParIdMock,
     fetchTransferts: fetchTransfertsMock,
     fetchDirections: fetchDirectionsMock,
     fetchAllSortiesOrThrow: fetchSortiesMock,
@@ -37,12 +47,15 @@ vi.mock("../lib/transfers", async (importOriginal) => {
   return { ...actual, getEntreesTransfert: transfertsMock };
 });
 
-vi.mock("./NewEntryPage", () => ({ NewEntryPage: () => null }));
+vi.mock("./NewEntryPage", () => ({
+  NewEntryPage: () => <div data-testid="new-entry-page" />,
+}));
 vi.mock("./MovementDetailModal", () => ({ MovementDetailModal: () => null }));
 
 afterEach(cleanup);
 beforeEach(() => {
   fetchEntreesDetailMock.mockReset();
+  fetchEntreeParIdMock.mockReset();
   transfertsMock.mockReset();
   transfertsMock.mockReturnValue([]);
   fetchTransfertsMock.mockReset();
@@ -54,6 +67,24 @@ beforeEach(() => {
   fetchSortiesMock.mockReset();
   fetchSortiesMock.mockResolvedValue([]);
 });
+
+const admin: User = {
+  id: "admin-1",
+  name: "Marie RAKOTO",
+  email: "admin@example.mg",
+  role: "admin",
+  department: "Administration Centrale",
+  permissions: [],
+};
+
+const magasinier: User = {
+  id: "magasinier-1",
+  name: "Test Magasinier",
+  email: "magasinier@example.mg",
+  role: "magasinier",
+  department: "DAF - Magasin & Entrepôt",
+  permissions: [],
+};
 
 const demandeur: User = {
   id: "demandeur-1",
@@ -79,6 +110,42 @@ const entreeEnBase: EntreeRecord = {
   responsable: "Responsable Test",
   documents: [],
 };
+
+describe("Réceptions — signatures", () => {
+  it("affiche le détail des signatures relu dans la base", async () => {
+    fetchEntreesDetailMock.mockResolvedValue({
+      ok: true,
+      entrees: [
+        {
+          ...entreeEnBase,
+          signatures: { depositaire: "2026-11-09T08:00:00.000Z" },
+          signataires: { depositaire: "Rakotomalala Hery" },
+        },
+      ],
+    });
+    fetchEntreeParIdMock.mockResolvedValue({
+      ...entreeEnBase,
+      signatures: { depositaire: "2026-11-09T08:00:00.000Z" },
+      signataires: { depositaire: "Rakotomalala Hery" },
+    });
+
+    render(<EntriesPage user={{ ...demandeur, role: "admin" }} />);
+
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /Voir les signatures de l'entrée ENT-2026-001/,
+      })
+    );
+
+    await waitFor(() =>
+      expect(fetchEntreeParIdMock).toHaveBeenCalledWith("entree-2026-001")
+    );
+    const modale = await screen.findByRole("dialog");
+    expect(within(modale).getByText("1/3 signatures")).toBeTruthy();
+    expect(within(modale).getAllByText("Rakotomalala Hery").length).toBe(1);
+    expect(within(modale).getAllByText("En attente").length).toBe(2);
+  });
+});
 
 describe("Réceptions — données Strapi", () => {
   it("affiche les entrées de la base même si la direction est renvoyée avec son nom complet", async () => {
@@ -188,5 +255,29 @@ describe("Réceptions — données Strapi", () => {
 
     expect(await screen.findByText("Votre compte n'est pas autorisé à consulter ces réceptions.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Réessayer" })).toBeTruthy();
+  });
+
+  it("admin : le bouton Nouvelle entrée est masqué (consultation seule)", async () => {
+    fetchEntreesDetailMock.mockResolvedValue({ ok: true, entrees: [] });
+
+    render(<EntriesPage user={admin} />);
+
+    await screen.findByText("Suivi des entrées de matériels");
+    expect(
+      screen.queryByRole("button", { name: /Nouvelle entrée/i })
+    ).toBeNull();
+  });
+
+  it("un rôle habilité ouvre le formulaire sans casser l'ordre des hooks", async () => {
+    fetchEntreesDetailMock.mockResolvedValue({ ok: true, entrees: [] });
+
+    render(<EntriesPage user={magasinier} />);
+
+    const bouton = await screen.findByRole("button", {
+      name: /Nouvelle entrée/i,
+    });
+    fireEvent.click(bouton);
+
+    expect(await screen.findByTestId("new-entry-page")).toBeTruthy();
   });
 });

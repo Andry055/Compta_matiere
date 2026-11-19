@@ -27,6 +27,9 @@ const path = require('node:path');
 const RACINE = path.join(__dirname, '..');
 const CONTROLEUR = path.join(RACINE, 'src', 'api', 'sortie', 'controllers', 'sortie.js');
 const INDEX = path.join(RACINE, 'src', 'index.js');
+const {
+  findUtilisateursParRoleEtDirection,
+} = require('../src/utils/destinatairesNotifications');
 
 const lire = (f) => fs.readFileSync(f, 'utf8');
 
@@ -303,8 +306,18 @@ function builderKnex(nomTable) {
       // Thenable : await donne le nombre de lignes modifiées, .returning() donne les lignes.
       const thenable = {
         then: (resolve) => resolve(modifiees.length),
-        returning: (cols) => ({
-          then: (resolve) => resolve(modifiees),
+        returning: () => ({
+          then: (resolve) =>
+            resolve(
+              modifiees.map((row) => ({
+                id: row.id,
+                recipient_id: row.recipientId,
+                event_type: row.eventType,
+                status: row.status,
+                attempts: row.attempts,
+                payload: row.payload,
+              }))
+            ),
         }),
       };
       return thenable;
@@ -417,6 +430,8 @@ const appSimule = {
     },
   },
   log: {
+    debug() {},
+    info() {},
     warn(message) {
       journalAvertissements.push(message);
     },
@@ -1046,6 +1061,16 @@ test('vérification que les directions du seed sont bien présentes dans la simu
 // Test : l'API de la page de distribution retourne les bonnes données pour les sorties validées
 
 /* ─────────────────────── Tests des notifications de validation ─────────────────────── */
+
+test('le résolveur trouve les destinataires de direction dans le mock historique', async () => {
+  reinitialiser();
+  const destinataires = await findUtilisateursParRoleEtDirection(
+    appSimule,
+    'depositaire',
+    'dlog'
+  );
+  assert.deepStrictEqual(destinataires.map((u) => u.id), [22]);
+});
 
 test('notifications : ordre_pret_distribution envoyé aux dépositaires de la direction bénéficiaire', async () => {
   reinitialiser();

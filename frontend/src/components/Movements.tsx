@@ -53,6 +53,7 @@ export function Movements() {
   const [statusFilter, setStatusFilter] = useState("Tous")
   const [dateFilter, setDateFilter] = useState("")
   const [showDetails, setShowDetails] = useState<string | null>(null)
+  const [page, setPage] = useState(1)
 
   // Données RÉELLES : traces lues en base (GET /api/mouvements). Aucune liste
   // de démonstration n'est affichée — une panne du backend est signalée, pas
@@ -126,10 +127,18 @@ export function Movements() {
 
   const getStatusColor = (status: string) => {
     switch (status) {
-      case 'Validé': return 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400'
-      case 'En attente': return 'bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-400'
-      case 'Annulé': return 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400'
-      default: return 'bg-gray-100 text-gray-800 dark:bg-gray-900/30 dark:text-gray-400'
+      case 'Validé':
+      case 'Sortie effectuée':
+        return 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400'
+      case 'En attente':
+      case 'En préparation':
+        return 'bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-400'
+      case 'Vérifiée':
+        return 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400'
+      case 'Annulé':
+        return 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400'
+      default:
+        return 'bg-gray-100 text-gray-800 dark:bg-gray-900/30 dark:text-gray-400'
     }
   }
 
@@ -143,9 +152,22 @@ export function Movements() {
       : 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400'
   }
 
-  const totalEntries = movements.filter(m => m.type === 'Arrivée matériel').length
-  const totalExits = movements.filter(m => m.type === 'Sortie').length
-  const pendingCount = movements.filter(m => m.statut === 'En attente').length
+  // Statistiques par PIÈCE (et non par trace) : une entrée ou une sortie
+  // produit plusieurs traces (création, signatures, remise).
+  const totalEntries = groupes.filter(g => g.type === 'Arrivée matériel').length
+  const totalExits = groupes.filter(g => g.type === 'Sortie').length
+  // « En cours » = tout ce qui n'est ni validé/sorti, ni annulé.
+  const pendingCount = groupes.filter(
+    g => g.statut !== 'Validé' && g.statut !== 'Sortie effectuée' && g.statut !== 'Annulé'
+  ).length
+
+  const PAGE_SIZE = 5
+  const totalPages = Math.max(1, Math.ceil(filteredGroupes.length / PAGE_SIZE))
+  const pageCourante = Math.min(page, totalPages)
+  const visibleGroupes = filteredGroupes.slice(
+    (pageCourante - 1) * PAGE_SIZE,
+    pageCourante * PAGE_SIZE
+  )
 
   return (
     <div className="p-6 space-y-6">
@@ -216,7 +238,7 @@ export function Movements() {
                 Total Mouvements
               </div>
               <div className="text-xl text-card-foreground">
-                {movements.length}
+                {groupes.length}
               </div>
             </div>
           </div>
@@ -244,14 +266,14 @@ export function Movements() {
               type="text"
               placeholder="Rechercher par équipement, numéro de série ou agent..."
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              onChange={(e) => { setSearchTerm(e.target.value); setPage(1); }}
               className="w-full pl-10 pr-3 py-2 border border-border rounded-lg bg-background focus:ring-2 focus:ring-ring focus:border-transparent"
             />
           </div>
           <div className="flex gap-2">
             <select
               value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value)}
+              onChange={(e) => { setTypeFilter(e.target.value); setPage(1); }}
               className="px-3 py-2 border border-border rounded-lg bg-background focus:ring-2 focus:ring-ring"
             >
               <option value="Tous">Tous types</option>
@@ -260,18 +282,22 @@ export function Movements() {
             </select>
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
               className="px-3 py-2 border border-border rounded-lg bg-background focus:ring-2 focus:ring-ring"
             >
               <option value="Tous">Tous statuts</option>
-              <option value="Validé">Validé</option>
+              <option value="Brouillon">Brouillon</option>
               <option value="En attente">En attente</option>
+              <option value="En préparation">En préparation</option>
+              <option value="Vérifiée">Vérifiée</option>
+              <option value="Validé">Validé</option>
+              <option value="Sortie effectuée">Sortie effectuée</option>
               <option value="Annulé">Annulé</option>
             </select>
             <input
               type="date"
               value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value)}
+              onChange={(e) => { setDateFilter(e.target.value); setPage(1); }}
               className="px-3 py-2 border border-border rounded-lg bg-background focus:ring-2 focus:ring-ring"
             />
           </div>
@@ -330,7 +356,7 @@ export function Movements() {
                     </td>
                   </tr>
                 )}
-                {filteredGroupes.map((groupe) => {
+                {visibleGroupes.map((groupe) => {
                   const TypeIcon = getTypeIcon(groupe.type);
                   return (
                     <tr
@@ -394,7 +420,31 @@ export function Movements() {
             </table>
           </div>
 
-          {/* Détail de la trace + de la PIÈCE liée (arrivée matériel ou sortie) */}
+          {!chargement && !erreur && filteredGroupes.length > PAGE_SIZE && (
+            <div className="flex items-center justify-center gap-2 mt-4 pt-4 border-t border-border">
+              <button
+                type="button"
+                className="px-3 py-1.5 text-sm border border-border rounded-lg bg-background hover:bg-muted disabled:opacity-50"
+                disabled={pageCourante <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                Précédent
+              </button>
+              <span className="text-sm text-muted-foreground">
+                Page {pageCourante} / {totalPages}
+              </span>
+              <button
+                type="button"
+                className="px-3 py-1.5 text-sm border border-border rounded-lg bg-background hover:bg-muted disabled:opacity-50"
+                disabled={pageCourante >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              >
+                Suivant
+              </button>
+            </div>
+          )}
+
+{/* Détail de la trace + de la PIÈCE liée (arrivée matériel ou sortie) */}
           {(() => {
             const groupe = groupes.find((g) => g.cle === showDetails)
             if (!groupe) return null

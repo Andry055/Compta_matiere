@@ -238,7 +238,7 @@ export async function genererPdfTransfert(
   );
   doc.text(`Référence : ${textePdf(a.reference)}`, MARGE + 36, cur + 18);
   doc.text(
-    `Édité le : ${dateFr(new Date().toISOString())} — AssetTrack`,
+    `Édité le : ${dateFr(new Date().toISOString())} — ComptaMatiere`,
     MARGE + 36,
     cur + 23
   );
@@ -521,7 +521,7 @@ export async function genererExcelTransfert(a: TransfertRecord): Promise<void> {
     `B${ligne}:J${ligne}`,
     `Le scan du QR Code identifie le transfert ${a.reference} (Direction ${a.direction} — ${a.serviceSource} → ${directionDestinataireDe(a)} — ${a.quantite} unité(s)).\n\nÉdité le ${dateFr(
       new Date().toISOString()
-    )} — AssetTrack`,
+    )} — ComptaMatiere`,
     { font: { size: 9 } }
   );
   ws.getRow(ligne).height = 62;

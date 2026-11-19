@@ -256,7 +256,8 @@ export function getNotifications(user?: User): AppNotification[] {
   if (
     user?.role === "magasinier" ||
     user?.role === "depositaire" ||
-    user?.role === "logistique"
+    user?.role === "logistique" ||
+    user?.role === "comptable"
   ) {
     return [
       ...getNotificationsGeneriques(),

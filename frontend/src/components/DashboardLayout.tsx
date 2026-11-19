@@ -19,7 +19,7 @@ import { Settings } from "./Settings"
 import { ThemeToggle } from "./ThemeToggle"
 import { NotificationBell } from "./NotificationBell"
 import { BoutonDeconnexion } from "./BoutonDeconnexion"
-import { Menu, Shield, X } from "lucide-react"
+import { Menu, X } from "lucide-react"
 import logo from "../../assets/logo.png"
 import { useState, useEffect } from "react"
 import { User } from "../App"
@@ -94,6 +94,21 @@ export function DashboardLayout({ user, onLogout, notificationVersion = 0 }: Das
   useEffect(() => {
     const isAdmin = user.role === 'admin'
     const isStaff = user.role === 'staff'
+    // Pages retirées de l'interface admin : même un lien interne ou une
+    // notification ne doit pas les ouvrir.
+    const sectionsInterditesAdmin = [
+      'entries',
+      'exits',
+      'requests',
+      'distribution',
+    ]
+    if (
+      isAdmin &&
+      sectionsInterditesAdmin.includes(activeSection)
+    ) {
+      setActiveSection("dashboard")
+      return
+    }
     if (
       !isAdmin &&
       !isStaff &&
@@ -185,7 +200,12 @@ export function DashboardLayout({ user, onLogout, notificationVersion = 0 }: Das
       case "movements":
         return <Movements />
       case "departments":
-        return <Departments readOnly={user.role === 'admin'} />
+        return (
+          <Departments
+            readOnly={user.role === 'admin'}
+            canCreateDirection={user.role === 'admin'}
+          />
+        )
       case "requests":
         return (
           <Requests
@@ -334,30 +354,44 @@ export function DashboardLayout({ user, onLogout, notificationVersion = 0 }: Das
             </button>
             {(!sidebarOpen || isMobile) && (
               <div className="flex items-center gap-2">
-                <img src={logo} alt="Logo AssetTrack" style={{ width: "2rem", height: "2rem" }} />
-                <span className="cm-title text-base hidden sm:inline">AssetTrack</span>
+                <img src={logo} alt="Logo ComptaMatiere" style={{ width: "2rem", height: "2rem" }} />
+                <span className="cm-title text-base hidden sm:inline">ComptaMatiere</span>
               </div>
             )}
           </div>
 
-          {/* System Status & Actions */}
+          {/* Actions */}
           <div className="flex items-center gap-2 sm:gap-3">
-            {/* Compliance Status - Hidden on small screens */}
-            <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 cm-badge cm-badge-accent">
-              <Shield className="h-4 w-4" />
-              <span className="text-xs">Conforme 94%</span>
+            {/* Identité : pastille d'initiales + nom/rôle, puis séparateur */}
+            <div className="hidden md:flex items-center gap-2.5">
+              <span
+                aria-hidden
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border/70 bg-muted/60 text-[11px] font-semibold uppercase tracking-wide text-foreground"
+              >
+                {(user.name || "?")
+                  .split(/\s+/)
+                  .filter(Boolean)
+                  .slice(0, 2)
+                  .map((mot) => mot[0])
+                  .join("")}
+              </span>
+              <div className="flex min-w-0 flex-col items-end leading-tight">
+                <span className="text-sm font-medium text-foreground truncate max-w-[220px]">
+                  {user.name}
+                </span>
+                <span className="text-xs text-muted-foreground truncate max-w-[220px]">
+                  {user.role === 'demandeur'
+                    ? `${user.directionName || user.department || 'Direction non renseignee'}`
+                    : roleConfig?.label ||
+                      (user.role === 'admin' ? 'Administrateur - donnees en consultation' : user.department)}
+                </span>
+              </div>
             </div>
 
-            {/* User Info - Hidden on mobile */}
-            <div className="hidden md:flex flex-col items-end">
-              <span className="text-sm font-medium text-foreground">{user.name}</span>
-              <span className="text-xs text-muted-foreground">
-                {user.role === 'demandeur'
-                  ? `${user.directionName || user.department || 'Direction non renseignee'}`
-                  : roleConfig?.label ||
-                    (user.role === 'admin' ? 'Administrateur - donnees en consultation' : user.department)}
-              </span>
-            </div>
+            <span
+              aria-hidden
+              className="hidden md:block h-7 w-px shrink-0 bg-border/70"
+            />
 
             {/* Notifications : actions en attente du rôle + informations. Un clic sur une
                 notification de réception ouvre la pièce dans Arrivée Matériel ; une
@@ -411,7 +445,7 @@ export function DashboardLayout({ user, onLogout, notificationVersion = 0 }: Das
             </div>
             <div className="flex items-center gap-4">
               <div className="hidden lg:block">Version 1.0.0</div>
-              <div className="hidden xl:block">© 2025 AssetTrack</div>
+              <div className="hidden xl:block">© 2025 ComptaMatiere</div>
             </div>
           </div>
         </footer>

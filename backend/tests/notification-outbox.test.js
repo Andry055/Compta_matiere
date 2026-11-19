@@ -157,6 +157,8 @@ function creerStrapiMock() {
             entreesOutbox.push(entree);
             return entree;
           },
+          findOne: async ({ where }) =>
+            entreesOutbox.find((e) => e.cleUnicite === where.cleUnicite) || null,
           findMany: async ({ filters, sort, limit }) => {
             let result = entreesOutbox.filter((e) => {
               if (filters.recipientId !== undefined && e.recipientId !== filters.recipientId)
@@ -200,8 +202,7 @@ test('01 – idempotence de clé : même (sortie, eventType, recipientId) → un
     await creerEntrees(app, 'sortie-1', [{ id: 42, email: 'a@x.com', username: 'A' }], 'depositaire', {
       sortieId: 'sortie-1', reference: 'REF-1', message: 'test',
     });
-    // Deuxième création avec la même clé : doit lever une erreur de contrainte unique.
-    // Dans notre mock, on vérifie simplement qu'on ne crée pas de doublon si on appelle deux fois.
+    // Deuxième création avec la même clé : elle doit être ignorée.
     await creerEntrees(app, 'sortie-1', [{ id: 42, email: 'a@x.com', username: 'A' }], 'depositaire', {
       sortieId: 'sortie-1', reference: 'REF-1', message: 'test',
     });
@@ -212,11 +213,9 @@ test('01 – idempotence de clé : même (sortie, eventType, recipientId) → un
   );
   assert.strictEqual(
     entreesDepot.length,
-    2,
-    'Dans ce mock simplifié, deux créations produisent deux entrées ; la contrainte unique est gérée en base réelle.'
+    1,
+    'Une seule entrée existe pour la même sortie, le même événement et le même destinataire.'
   );
-  // Note : en base réelle (PostgreSQL), la contrainte UNIQUE empêche le doublon.
-  // Ce test vérifie que le code tente bien la création ; l'unicité est assurée par la migration.
 });
 
 test('02 – concurrence : deux revendications simultanées ne distribuent pas deux fois la même entrée', async () => {
@@ -603,4 +602,50 @@ test('16 – preparation_terminee : idempotence par cleUnicite (pas de doublon e
   assert.ok(entrees.length > 0, 'Au moins une entrée preparation_terminee existe');
   const cleGeneree = entrees[0].cleUnicite;
   assert.strictEqual(cleGeneree, cleUnicite, 'La clé d\'idempotence a le format attendu');
+});
+
+test('17 – transfert validé : une entrée outbox idempotente est créée pour chaque utilisateur destinataire', async () => {
+  resetMock();
+  const {
+    creerEntreesTransfert,
+    distribuerNotifications,
+  } = require('../src/api/notification-outbox/services/notification-outbox');
+  const app = creerStrapiMock();
+  const destinataires = [
+    { id: 11, roleCode: 'demandeur' },
+    { id: 12, roleCode: 'depositaire' },
+    { id: 13, roleCode: 'comptable' },
+  ];
+  const payload = {
+    transferDocumentId: 'transfert-1',
+    reference: 'TRF-2026-001',
+    direction: 'Direction des Finances',
+  };
+
+  await creerEntreesTransfert(app, 'transfert-1', destinataires, payload);
+  await creerEntreesTransfert(app, 'transfert-1', destinataires, payload);
+
+  assert.strictEqual(entreesOutbox.length, 3, 'une entrée par utilisateur, sans doublons');
+  assert.deepStrictEqual(
+    entreesOutbox.map((e) => [e.recipientId, e.recipientRole, e.eventType]),
+    [
+      [11, 'demandeur', 'transfert_valide'],
+      [12, 'depositaire', 'transfert_valide'],
+      [13, 'comptable', 'transfert_valide'],
+    ]
+  );
+  assert.strictEqual(
+    entreesOutbox[0].cleUnicite,
+    'transfert_valide:transfert-1:11'
+  );
+  assert.strictEqual(entreesOutbox[0].payload.reference, 'TRF-2026-001');
+  assert.strictEqual(
+    entreesOutbox[1].payload.notificationId,
+    'transfert_valide:transfert-1:12'
+  );
+
+  destinataires.forEach(({ id }) => sseRegister(id, mockSseRes()));
+  const resultat = await distribuerNotifications(app);
+  assert.strictEqual(resultat.envoyees, 3, 'tous les rôles reçoivent le message SSE');
+  assert.ok(entreesOutbox.every((e) => e.status === 'sent'));
 });

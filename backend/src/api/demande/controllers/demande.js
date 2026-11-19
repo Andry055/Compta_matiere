@@ -1016,6 +1016,11 @@ module.exports = createCoreController(DEMANDE_UID, ({ strapi: app }) => ({
         demande.service && demande.service.documentId
           ? demande.service.documentId
           : null,
+      // Bénéficiaire et responsable : repris de la demande pour être
+      // ENREGISTRÉS dans l'ordre de sortie (la liste des sorties ne dépend
+      // alors plus d'une jointure côté client).
+      beneficiaire: demande.demandeur_nom || null,
+      responsable: demande.valide_par || null,
       lignes,
       demande_id: documentId,
     };

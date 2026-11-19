@@ -13,13 +13,16 @@ class MockEventSource {
   onopen: (() => void) | null = null;
   onerror: (() => void) | null = null;
   url: string;
+  eventTypes: string[] = [];
 
   constructor(url: string) {
     this.url = url;
     MockEventSource.instances.push(this);
   }
 
-  addEventListener() {}
+  addEventListener(type: string) {
+    this.eventTypes.push(type);
+  }
 
   close() {
     this.readyState = 2;
@@ -66,6 +69,13 @@ afterEach(async () => {
 });
 
 describe("reconnexion SSE", () => {
+  it("écoute les notifications de transfert validé", async () => {
+    const { connectSSE } = await import("./sseNotifications");
+    connectSSE(42, "test-jwt");
+
+    expect(MockEventSource.instances[0].eventTypes).toContain("transfert_valide");
+  });
+
   it("réessaie avec un délai progressif et reprend après une coupure du backend", async () => {
     const { connectSSE } = await import("./sseNotifications");
     connectSSE(42, "test-jwt");

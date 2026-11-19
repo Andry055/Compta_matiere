@@ -296,7 +296,10 @@ module.exports = createCoreController('api::rapport.rapport', ({ strapi: app }) 
       app.db.query(MATERIEL_UID).count(),
       app.db.query('api::entree.entree').count(),
       app.db.query('api::sortie.sortie').count(),
-      app.db.query('api::direction.direction').count(),
+      // Directions PUBLIÉES uniquement : le content-type est en
+      // draftAndPublish. Un count SQL brut inclurait les brouillons et
+      // afficherait 8 directions alors que l'organigramme en montre 4.
+      app.documents('api::direction.direction').count({ status: 'published' }),
     ]);
 
     ctx.body = {

@@ -160,7 +160,7 @@ export function genererPdfDemande(
 
 export async function genererExcelDemande(demande: DemandeRecord): Promise<void> {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "AssetTrack";
+  workbook.creator = "ComptaMatiere";
   workbook.created = new Date();
   const worksheet = workbook.addWorksheet("Demande", {
     pageSetup: { paperSize: 9, orientation: "portrait", fitToPage: true },

@@ -106,6 +106,9 @@ export function NouvelOrdreSortie({
 
   const [dateSortie, setDateSortie] = useState<string>(new Date().toISOString().slice(0, 10));
   const [justificatif, setJustificatif] = useState<string>("");
+  // Pièces jointes du dossier (PDF, images) : téléversées APRÈS la création,
+  // la sortie devant exister pour recevoir le fichier (refId numérique).
+  const [piecesJointes, setPiecesJointes] = useState<File[]>([]);
   const [observations, setObservations] = useState<string>("");
   const [directionId, setDirectionId] = useState<string | undefined>(undefined);
   const [serviceId, setServiceId] = useState<string | undefined>(undefined);
@@ -564,8 +567,20 @@ export function NouvelOrdreSortie({
 
       // Call API
       // Import dynamically to avoid circular dependency issues
-      const { creerSortie } = await import("@/lib/api");
+      const { creerSortie, uploadPiecesJointesSortie } = await import("@/lib/api");
       const sortie = await creerSortie(payload);
+
+      // Pièces jointes : un échec d'envoi ne remet pas en cause l'ordre déjà
+      // créé — l'utilisateur est prévenu et peut les ajouter depuis « Dossier ».
+      if (piecesJointes.length > 0) {
+        try {
+          if (!sortie.idNumerique) throw new Error("Identifiant serveur manquant");
+          await uploadPiecesJointesSortie(sortie.idNumerique, piecesJointes);
+        } catch (uploadError) {
+          console.error("Erreur lors de l'envoi des pièces jointes :", uploadError);
+          toast.error("Ordre créé, mais les pièces jointes n'ont pas pu être envoyées.");
+        }
+      }
 
       // Success (l'événement sortie-mis-a-jour est émis par le composant parent Distribution)
       onSuccess(sortie.reference);
@@ -579,6 +594,7 @@ export function NouvelOrdreSortie({
       setBeneficiaire("");
       setDemandeId("");
       setLignes([]);
+      setPiecesJointes([]);
 
       // Refresh materials to update stock
       await refreshMaterials();
@@ -653,6 +669,53 @@ export function NouvelOrdreSortie({
               <p className="text-sm text-destructive">Pièce justificative obligatoire.</p>
             )}
           </div>
+        </div>
+
+        {/* Dossier de sortie : pièces jointes consultables depuis l'onglet
+            « Ordres » (bouton « Dossier »). Facultatif. */}
+        <div className="space-y-2">
+          <Label htmlFor="pieces-jointes-sortie">Pièces jointes du dossier (facultatif)</Label>
+          <Input
+            id="pieces-jointes-sortie"
+            type="file"
+            multiple
+            accept=".pdf,image/*"
+            onChange={(e) => {
+              setPiecesJointes(Array.from(e.target.files ?? []));
+              // Autorise la re-sélection du même fichier après un retrait.
+              e.target.value = "";
+            }}
+            disabled={isSubmitting}
+          />
+          <p className="text-xs text-muted-foreground">
+            PDF ou images, plusieurs fichiers possibles. Elles seront consultables
+            dans le dossier de l'ordre après création.
+          </p>
+          {piecesJointes.length > 0 && (
+            <ul className="space-y-1">
+              {piecesJointes.map((fichier) => (
+                <li
+                  key={`${fichier.name}-${fichier.size}`}
+                  className="flex items-center justify-between gap-2 rounded border border-border px-2 py-1 text-xs"
+                >
+                  <span className="min-w-0 truncate">{fichier.name}</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={isSubmitting}
+                    onClick={() =>
+                      setPiecesJointes((precedents) =>
+                        precedents.filter((f) => f !== fichier)
+                      )
+                    }
+                  >
+                    Retirer
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
 
         {/* Destination */}
@@ -938,6 +1001,7 @@ export function NouvelOrdreSortie({
             setBeneficiaire("");
             setDemandeId(undefined);
             setLignes([]);
+            setPiecesJointes([]);
           }}
           disabled={isSubmitting || ordreLieVerrouille}
         >

@@ -246,6 +246,7 @@ export function AllEquipmentModal({
   const [showFilters, setShowFilters] = useState(false);
   const [viewingEquipment, setViewingEquipment] =
     useState<EquipmentItem | null>(null);
+  const [page, setPage] = useState(1);
 
   const equipment = useMemo(
     () => materials.map(mapMaterialToEquipment),
@@ -294,6 +295,14 @@ export function AllEquipmentModal({
     }
   });
 
+  const PAGE_SIZE = 5;
+  const totalPages = Math.max(1, Math.ceil(sortedEquipment.length / PAGE_SIZE));
+  const pageCourante = Math.min(page, totalPages);
+  const pageItems = sortedEquipment.slice(
+    (pageCourante - 1) * PAGE_SIZE,
+    pageCourante * PAGE_SIZE
+  );
+
   const getStatusColor = (status: string) => {
     switch (status) {
       case "Disponible":
@@ -327,6 +336,7 @@ export function AllEquipmentModal({
       setSortField(field);
       setSortDirection("asc");
     }
+    setPage(1);
   };
 
   const handleSelectEquipment = (equipment: EquipmentItem) => {
@@ -453,7 +463,7 @@ export function AllEquipmentModal({
                 type="text"
                 placeholder="Rechercher par nom, numéro série, direction ou utilisateur..."
                 value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
+                onChange={(e) => { setSearchTerm(e.target.value); setPage(1); }}
                 className="w-full pl-10 pr-3 py-2 border border-border rounded-lg bg-background focus:ring-2 focus:ring-ring focus:border-transparent text-sm"
               />
             </div>
@@ -520,7 +530,7 @@ export function AllEquipmentModal({
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 bg-muted/20 rounded-lg border border-border">
               <select
                 value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
+                onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
                 className="px-3 py-2 border border-border rounded-lg bg-background focus:ring-2 focus:ring-ring text-sm"
               >
                 <option value="Tous">Tous les statuts</option>
@@ -531,7 +541,7 @@ export function AllEquipmentModal({
               </select>
               <select
                 value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
+                onChange={(e) => { setCategoryFilter(e.target.value); setPage(1); }}
                 className="px-3 py-2 border border-border rounded-lg bg-background focus:ring-2 focus:ring-ring text-sm"
               >
                 <option value="Toutes">Toutes catégories</option>
@@ -543,7 +553,7 @@ export function AllEquipmentModal({
               </select>
               <select
                 value={departmentFilter}
-                onChange={(e) => setDepartmentFilter(e.target.value)}
+                onChange={(e) => { setDepartmentFilter(e.target.value); setPage(1); }}
                 className="px-3 py-2 border border-border rounded-lg bg-background focus:ring-2 focus:ring-ring text-sm"
               >
                 <option value="Tous">Tous Directions</option>
@@ -561,8 +571,8 @@ export function AllEquipmentModal({
         <div className="px-6 py-3 border-b border-border bg-muted/10">
           <div className="flex items-center justify-between">
             <p className="text-sm text-muted-foreground">
-              Affichage de {sortedEquipment.length} sur {equipment.length}{" "}
-              équipements
+              Affichage de {pageItems.length} sur {sortedEquipment.length}{" "}
+              équipements (page {pageCourante}/{totalPages})
               {filteredEquipment.length !== equipment.length && " (filtré)"}
             </p>
             {selectedEquipment.length > 0 && (
@@ -589,14 +599,14 @@ export function AllEquipmentModal({
                         type="checkbox"
                         onChange={(e) => {
                           if (e.target.checked) {
-                            setSelectedEquipment([...sortedEquipment]);
+                            setSelectedEquipment([...pageItems]);
                           } else {
                             setSelectedEquipment([]);
                           }
                         }}
                         checked={
-                          selectedEquipment.length === sortedEquipment.length &&
-                          sortedEquipment.length > 0
+                          selectedEquipment.length === pageItems.length &&
+                          pageItems.length > 0
                         }
                         className="rounded border-border"
                       />
@@ -683,7 +693,7 @@ export function AllEquipmentModal({
                   </tr>
                 </thead>
                 <tbody>
-                  {sortedEquipment.map((item) => (
+                  {pageItems.map((item) => (
                     <tr
                       key={item.id}
                       className="border-b border-border last:border-b-0 hover:bg-muted/30 transition-colors"
@@ -767,7 +777,7 @@ export function AllEquipmentModal({
             </div>
           ) : (
             <div className="p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-              {sortedEquipment.map((item) => (
+              {pageItems.map((item) => (
                 <div
                   key={item.id}
                   className="border border-border rounded-lg p-4 space-y-3 hover:shadow-md transition-shadow bg-card"
@@ -856,6 +866,30 @@ export function AllEquipmentModal({
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+
+          {!isLoading && !isInitialError && sortedEquipment.length > PAGE_SIZE && (
+            <div className="flex items-center justify-center gap-2 p-4 border-t border-border">
+              <button
+                type="button"
+                className="px-3 py-1.5 text-sm border border-border rounded-lg bg-background hover:bg-muted disabled:opacity-50"
+                disabled={pageCourante <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                Précédent
+              </button>
+              <span className="text-sm text-muted-foreground">
+                Page {pageCourante} / {totalPages}
+              </span>
+              <button
+                type="button"
+                className="px-3 py-1.5 text-sm border border-border rounded-lg bg-background hover:bg-muted disabled:opacity-50"
+                disabled={pageCourante >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              >
+                Suivant
+              </button>
             </div>
           )}
 

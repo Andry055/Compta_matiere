@@ -198,6 +198,8 @@ export function arriveeDepuisTransfert(t: TransfertRecord): EntreeRecord {
     service: t.serviceDestinataire || "",
     statut: "Validée" as const,
     responsable: t.createur,
+    // Créateur du transfert : colonne « Demandeur » du mini-journal.
+    demandeur: t.createur,
     documents: [],
     origine: { type: "transfert", id: String(t.id) },
     signatures: {
@@ -282,6 +284,8 @@ export function arriveeDepuisSortie(sortie: SortieRecord): EntreeRecord {
     service: sortie.serviceDemandeur,
     statut: "Validée" as const,
     responsable: sortie.demandeur || sortie.beneficiaire,
+    // Demandeur de la demande d'origine : colonne « Demandeur » du mini-journal.
+    demandeur: sortie.demandeur || sortie.beneficiaire,
     // Détenteur réel du matériel : remise enregistrée, sinon détenteur déclaré
     // sur la demande d'origine, sinon le demandeur lui-même.
     detenteur:

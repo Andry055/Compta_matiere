@@ -10,9 +10,12 @@ import type { EntreeRecord, SortieRecord } from "../lib/movements";
 vi.mock("../lib/api", () => ({
   fetchAllSortiesOrThrow: vi.fn(async () => []),
   fetchEntreesDetail: vi.fn(async () => ({ ok: true, entrees: [] })),
+  fetchEntreeParId: vi.fn(),
   fetchTransferts: vi.fn(),
   // Référentiel des directions : permet le rapprochement abréviation ↔ nom.
   fetchDirections: vi.fn(async () => []),
+  // Remises au détenteur : détenteur/fonction/date lus en base.
+  fetchRemisesDetenteurs: vi.fn(async () => []),
 }));
 
 import {
@@ -88,7 +91,6 @@ describe("Mini-journal de la direction destinataire", () => {
 
     expect(await screen.findByText("Entrants (1)")).toBeTruthy();
     expect(screen.getByText("TRF-2026-002")).toBeTruthy();
-    expect(screen.getByText("Validée")).toBeTruthy();
     expect(screen.queryByText("TRF-2026-001")).toBeNull();
   });
 

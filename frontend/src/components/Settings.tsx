@@ -57,7 +57,7 @@ const CHAMPS_PAR_SECTION: Record<string, CleParametres[]> = {
   system: ["backupFrequency", "logLevel", "maxFileSize", "maintenanceMode"],
   notifications: ["emailNotifications", "pushNotifications", "smsNotifications", "alertThreshold"],
   appearance: ["theme", "language", "dateFormat", "timezone"],
-  general: ["companyName", "companyEmail", "supportEmail", "maxUsers"],
+  general: ["companyName", "companyEmail", "supportEmail", "maxUsers", "miniJournalPageSize"],
 }
 
 export function Settings() {
@@ -95,10 +95,11 @@ export function Settings() {
     timezone: "Europe/Paris",
     
     // General settings
-    companyName: "AssetTrack",
+    companyName: "ComptaMatiere",
     companyEmail: "admin@company.com",
     supportEmail: "support@company.com",
-    maxUsers: "100"
+    maxUsers: "100",
+    miniJournalPageSize: "5"
   })
 
   // Lecture des paramètres en base : le formulaire reflète le serveur.
@@ -515,6 +516,18 @@ export function Settings() {
               className="w-full px-3 py-2 border border-border rounded-lg bg-background focus:ring-2 focus:ring-ring text-sm"
               min="1"
             />
+          </div>
+          <div>
+            <label className="block text-sm text-muted-foreground mb-2">Lignes par page du mini-journal</label>
+            <input
+              type="number"
+              value={formData.miniJournalPageSize}
+              onChange={(e) => handleInputChange('miniJournalPageSize', e.target.value)}
+              className="w-full px-3 py-2 border border-border rounded-lg bg-background focus:ring-2 focus:ring-ring text-sm"
+              min="1"
+              max="50"
+            />
+            <p className="text-xs text-muted-foreground mt-1">Nombre de lignes affichées par page dans le mini-journal de direction (1 à 50).</p>
           </div>
         </div>
       </div>

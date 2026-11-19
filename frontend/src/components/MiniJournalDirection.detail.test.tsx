@@ -10,6 +10,7 @@ import type { TransfertRecord } from "../lib/transferts";
 vi.mock("../lib/api", () => ({
   fetchAllSortiesOrThrow: vi.fn(),
   fetchEntreesDetail: vi.fn(async () => ({ ok: true, entrees: [] })),
+  fetchEntreeParId: vi.fn(),
   fetchTransferts: vi.fn(),
   // Référentiel : rapproche « DRH » du nom complet porté par le transfert.
   fetchDirections: vi.fn(async () => [
@@ -19,6 +20,8 @@ vi.mock("../lib/api", () => ({
       abbreviation: "DRH",
     },
   ]),
+  // Remises au détenteur : détenteur/fonction/date lus en base.
+  fetchRemisesDetenteurs: vi.fn(async () => []),
 }));
 
 vi.mock("./MovementDetailModal", () => ({

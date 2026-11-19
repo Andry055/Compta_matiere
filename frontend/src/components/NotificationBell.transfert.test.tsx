@@ -19,6 +19,8 @@ vi.mock("../lib/api", () => ({
   fetchOrdresPourAlertes: vi.fn(async () => []),
   countSortiesAAutoriser: vi.fn(async () => 0),
   fetchOrdresAAutoriser: vi.fn(async () => []),
+  countSortiesASignerDepositaire: vi.fn(async () => 0),
+  fetchOrdresASignerDepositaire: vi.fn(async () => []),
   fetchAllSortiesOrThrow: vi.fn(async () => []),
   fetchOrdresValidesPourDepositaire: vi.fn(async () => []),
 }));
@@ -34,6 +36,14 @@ const depositaire = {
   department: "Direction des Ressources Humaines",
   permissions: [],
 } as unknown as User;
+
+const rolesDestinataires: User["role"][] = [
+  "depositaire",
+  "magasinier",
+  "logistique",
+  "demandeur",
+  "comptable",
+];
 
 function pousserTransfert(reference: string) {
   pushNotification(
@@ -83,6 +93,42 @@ describe("Cloche — notification de transfert", () => {
       reference: "TRF-2026-006",
     });
   });
+
+  it.each(rolesDestinataires)(
+    "affiche le transfert validé dans la cloche du rôle destinataire %s",
+    async (role) => {
+      pushRealtimeNotification(
+        "transfert",
+        "Le transfert TRF-2026-010 est validé et arrive dans votre direction.",
+        "2026-11-17T10:00:00.000Z",
+        `transfert-valide-doc-010`,
+        role,
+        undefined,
+        undefined,
+        "Direction des Finances",
+        { documentId: "doc-010", reference: "TRF-2026-010" }
+      );
+      const ouvrirTransferts = vi.fn();
+
+      render(
+        <NotificationBell
+          user={{ ...depositaire, role }}
+          onOpenTransfert={ouvrirTransferts}
+        />
+      );
+      fireEvent.click(screen.getByTitle("Mes notifications"));
+
+      const ligne = await screen.findByText(
+        "Le transfert TRF-2026-010 est validé et arrive dans votre direction."
+      );
+      fireEvent.click(ligne);
+
+      expect(ouvrirTransferts).toHaveBeenCalledWith({
+        documentId: "doc-010",
+        reference: "TRF-2026-010",
+      });
+    }
+  );
 
   it("T2 : la notification cliquée disparaît de la liste", async () => {
     pousserTransfert("TRF-2026-002");

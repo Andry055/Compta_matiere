@@ -9,6 +9,7 @@ import {
   EntreeLigne,
 } from "./movements";
 import type { JournalEntry, OrigineSortie, QualiteMateriel } from "../types/accounting";
+import { NOMENCLATURES } from "./nomenclature";
 
 // ---------------------------------------------------------------------------
 // Type de l'écriture affichée dans le Journal
@@ -305,6 +306,14 @@ export function sortieVersLigneJournal(
 ): JournalLigne {
   const quantite = sortie.quantite || 0;
   const montant = montantSortie(sortie);
+  // Détail « écriture » : les valeurs par ligne (nomenclature, prix unitaire,
+  // état constaté) vivent sur `sortie_lignes` + fiche matériel ; sans lecture
+  // de ces relations, le panneau affichait « 0 » et des tirets alors que la
+  // base les contient.
+  const premiere = (sortie.lignes ?? [])[0];
+  const codeNomenclature = premiere?.materiel?.nomenclature || "";
+  const especeNomenclature =
+    NOMENCLATURES.find((n) => n.code === codeNomenclature)?.libelle || "";
 
   return {
     id: sortie.id,
@@ -317,14 +326,19 @@ export function sortieVersLigneJournal(
       : null,
     quantite,
     designation: sortie.materiel || "—",
-    numeroNomenclature: "",
-    prixUnitaire: 0,
+    numeroNomenclature: codeNomenclature,
+    prixUnitaire: premiere?.valeurUnitaire ?? 0,
     montant,
-    espece: sortie.categorie || "—",
+    espece:
+      sortie.categorie && sortie.categorie !== "—"
+        ? sortie.categorie
+        : especeNomenclature || "—",
     sens: "Sortie",
-    etatConstate: undefined,
+    etatConstate: premiere?.etat ?? undefined,
     origine: "entreprise",
-    observations: sortie.justificatif || undefined,
+    // Observation réelle de l'ordre — le justificatif (DEM-…) ne doit pas être
+    // présenté comme une observation.
+    observations: sortie.observations || premiere?.observations || undefined,
     sourceId: sortie.id,
   };
 }

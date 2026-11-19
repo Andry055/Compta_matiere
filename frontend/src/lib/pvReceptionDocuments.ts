@@ -364,7 +364,7 @@ export async function genererExcelPvReception(
   modele: PvReceptionModele
 ): Promise<void> {
   const wb = new ExcelJS.Workbook()
-  wb.creator = "AssetTrack"
+  wb.creator = "ComptaMatiere"
   wb.created = new Date()
   const ws = wb.addWorksheet("PV de réception", {
     pageSetup: { paperSize: 9, orientation: "portrait", fitToPage: true },

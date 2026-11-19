@@ -37,6 +37,7 @@ import {
 import { User } from "../App";
 import { useCallback } from "react";
 import {
+  ajouterLignesEntree,
   creerEntree,
   creerMateriel,
   fetchEntreeParId,
@@ -278,7 +279,6 @@ function createInitialData(
     controles: articles.map((a) => ({
       articleId: a.id,
       etat: "neuf" as EtatConstate,
-      conforme: false,
       remarque: "",
     })),
     // Drapeaux de l'ancien flux local : conservés pour la compatibilité des
@@ -1408,6 +1408,181 @@ function PhotoCapture({
   );
 }
 
+/**
+ * Pièce reçue SANS aucun article : le magasinier saisit ce qui a été livré,
+ * puis son contrôle physique s'ouvre sur ces lignes. Sans cette saisie, la
+ * pièce restait bloquée dans « À traiter » : l'écran de contrôle n'avait
+ * aucune ligne à présenter (« Aucun article associé à cette entrée »).
+ */
+function SaisieArticlesManquants({
+  entree,
+  onEnregistre,
+}: {
+  entree: EntreeRecord;
+  onEnregistre: () => Promise<void>;
+}) {
+  const [lignes, setLignes] = useState([
+    { designation: "", quantite: "1", prixUnitaire: "" },
+  ]);
+  const [envoi, setEnvoi] = useState(false);
+
+  const majLigne = (
+    index: number,
+    champ: "designation" | "quantite" | "prixUnitaire",
+    valeur: string
+  ) => {
+    setLignes((courant) =>
+      courant.map((l, i) => (i === index ? { ...l, [champ]: valeur } : l))
+    );
+  };
+
+  const handleEnregistrer = async () => {
+    const propres = lignes
+      .map((l) => ({
+        designation: l.designation.trim(),
+        quantite: Number(l.quantite.replace(",", ".")),
+        valeur_unitaire: Number(l.prixUnitaire.replace(",", ".")),
+      }))
+      .filter((l) => l.designation.length > 0);
+
+    if (propres.length === 0) {
+      toast.error("Article requis", {
+        description: "Renseignez au moins la désignation d'un article livré.",
+      });
+      return;
+    }
+    if (propres.some((l) => !Number.isFinite(l.quantite) || l.quantite <= 0)) {
+      toast.error("Quantité invalide", {
+        description: "Chaque quantité doit être supérieure à 0.",
+      });
+      return;
+    }
+    if (
+      propres.some((l) => !Number.isFinite(l.valeur_unitaire) || l.valeur_unitaire <= 0)
+    ) {
+      toast.error("Prix unitaire invalide", {
+        description: "Chaque prix unitaire doit être strictement positif.",
+      });
+      return;
+    }
+
+    setEnvoi(true);
+    try {
+      await ajouterLignesEntree(String(entree.id), propres);
+    } catch {
+      toast.error("Articles non enregistrés", {
+        description:
+          "La pièce n'a pas pu être complétée. Vérifiez la connexion puis réessayez.",
+      });
+      setEnvoi(false);
+      return;
+    }
+    try {
+      await onEnregistre();
+    } catch {
+      // Les articles SONT enregistrés : seul le rechargement de la pièce a
+      // échoué. Le message ne doit pas faire croire à une perte de saisie.
+      toast.error("Articles enregistrés", {
+        description:
+          "La pièce n'a pas pu être rechargée. Utilisez « Rafraîchir » pour poursuivre le contrôle.",
+      });
+    } finally {
+      setEnvoi(false);
+    }
+  };
+
+  return (
+    <Card className="print-hidden border-amber-500/60">
+      <CardHeader className="py-4">
+        <CardTitle className="text-base flex items-center gap-2">
+          <Package className="h-4 w-4 text-amber-600" />
+          Saisir les articles reçus
+        </CardTitle>
+        <CardDescription>
+          Bon de livraison saisi sans article. Indiquez ce qui a été livré
+          pour cette entrée : le contrôle physique s'ouvrira ensuite sur ces
+          lignes.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {lignes.map((ligne, index) => (
+          <div
+            key={index}
+            className="grid grid-cols-1 sm:grid-cols-[1fr_110px_150px_auto] gap-2 items-end"
+          >
+            <div className="space-y-1">
+              <Label className="text-xs">Désignation</Label>
+              <Input
+                value={ligne.designation}
+                disabled={envoi}
+                placeholder="Ex. : Ordinateur portable"
+                onChange={(e) => majLigne(index, "designation", e.target.value)}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Quantité</Label>
+              <Input
+                type="number"
+                min="1"
+                value={ligne.quantite}
+                disabled={envoi}
+                onChange={(e) => majLigne(index, "quantite", e.target.value)}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Prix unitaire</Label>
+              <Input
+                type="number"
+                min="0"
+                step="0.01"
+                value={ligne.prixUnitaire}
+                disabled={envoi}
+                placeholder="0,00"
+                onChange={(e) => majLigne(index, "prixUnitaire", e.target.value)}
+              />
+            </div>
+            <Button
+              variant="ghost"
+              size="icon"
+              disabled={envoi || lignes.length === 1}
+              title="Retirer cet article"
+              onClick={() =>
+                setLignes((courant) => courant.filter((_, i) => i !== index))
+              }
+            >
+              <X className="h-4 w-4" />
+            </Button>
+          </div>
+        ))}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={envoi}
+            onClick={() =>
+              setLignes((courant) => [
+                ...courant,
+                { designation: "", quantite: "1", prixUnitaire: "" },
+              ])
+            }
+          >
+            Ajouter un article
+          </Button>
+          <Button size="sm" disabled={envoi} onClick={() => void handleEnregistrer()}>
+            {envoi ? (
+              <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
+            ) : (
+              <ClipboardCheck className="h-4 w-4 mr-1.5" />
+            )}
+            Enregistrer et contrôler
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 function Step2ControleMagasinier({
   data,
   extra,
@@ -1429,28 +1604,24 @@ function Step2ControleMagasinier({
   /** Signature serveur en cours (le bouton est déjà désactivé côté appelant). */
   certifying?: boolean;
 }) {
-  // Seuls les contrôles (état/conformité) sont éditables ici — le bon de
+  // Seul le contrôle de l'état est éditable ici — le bon de
   // livraison et les articles restent en lecture seule (saisis par le
   // dépositaire). Toute écriture est refusée par le garde logique si le rôle
   // actif n'est pas Magasinier.
-  const updateControle = (
-    articleId: string,
-    field: "etat" | "conforme",
-    value: EtatConstate | boolean
-  ) => {
+  const updateControle = (articleId: string, value: EtatConstate) => {
     onChange({
       controles: data.controles.map((c) =>
-        c.articleId === articleId ? { ...c, [field]: value } : c
+        c.articleId === articleId ? { ...c, etat: value } : c
       ),
     });
   };
 
   const reservesCount = data.controles.filter(
-    (c) => !c.conforme || c.etat === "defaillant"
+    (c) => c.etat === "defaillant"
   ).length;
 
   const missingRemarks = data.controles.filter(
-    (c) => (!c.conforme || c.etat === "defaillant") && !c.remarque.trim()
+    (c) => c.etat === "defaillant" && !c.remarque.trim()
   ).length;
 
   return (
@@ -1466,7 +1637,7 @@ function Step2ControleMagasinier({
           <CardDescription>
             Bon de livraison saisi par {depositaireName} —{" "}
             <span className="font-mono">{data.numeroBL}</span> (
-            {data.fournisseur}). Vérifiez l'état et la conformité de chaque article livré.
+            {data.fournisseur}). Vérifiez l'état de chaque article livré.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -1475,7 +1646,7 @@ function Step2ControleMagasinier({
               (c) => c.articleId === article.id
             );
             if (!controle) return null;
-            const hasIssue = !controle.conforme || controle.etat === "defaillant";
+            const hasIssue = controle.etat === "defaillant";
 
             const isControleManquant = articlesIncomplets?.has(article.id) ?? false;
             return (
@@ -1523,19 +1694,10 @@ function Step2ControleMagasinier({
                           Réserve
                         </Badge>
                       )}
-                      <Badge
-                        className={
-                          controle.conforme
-                            ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400"
-                            : "bg-muted text-muted-foreground"
-                        }
-                      >
-                        {controle.conforme ? "Conforme" : "Non conforme"}
-                      </Badge>
                     </div>
                   </div>
 
-                  <div className="grid gap-4 sm:grid-cols-3">
+                  <div className="grid gap-4 sm:grid-cols-2">
                     <div className="space-y-2">
                       <Label>État constaté</Label>
                       <Select
@@ -1547,7 +1709,6 @@ function Step2ControleMagasinier({
                         onValueChange={(val) =>
                           updateControle(
                             article.id,
-                            "etat",
                             val as EtatConstate
                           )
                         }
@@ -1601,28 +1762,6 @@ function Step2ControleMagasinier({
                       />
                     </div>
 
-                    <div className="flex items-end pb-1">
-                      <div className="flex items-center gap-2">
-                        <Checkbox
-                          id={`conforme-${article.id}`}
-                          checked={controle.conforme}
-                          onCheckedChange={(checked) =>
-                            updateControle(
-                              article.id,
-                              "conforme",
-                              checked === true
-                            )
-                          }
-                          disabled={!canEdit}
-                        />
-                        <Label
-                          htmlFor={`conforme-${article.id}`}
-                          className="text-sm cursor-pointer"
-                        >
-                          Conforme
-                        </Label>
-                      </div>
-                    </div>
                   </div>
 
                   {/* Preuves photographiques de l'article (magasinier) */}
@@ -1669,7 +1808,7 @@ function Step2ControleMagasinier({
       {reservesCount > 0 && (
         <Message
           variant="warning"
-          title={`${reservesCount} article(s) signalé(s) avec réserve ou non conforme(s)`}
+          title={`${reservesCount} article(s) signalé(s) défaillant(s)`}
         >
           {missingRemarks > 0
             ? `Une remarque explicative est obligatoire pour les ${missingRemarks} article(s) concerné(s) avant de pouvoir certifier la réception.`
@@ -1864,18 +2003,8 @@ function Step3EnregistrementDepositaire({
     0
   );
 
-  const conformesCount = data.controles.filter(
-    (c) => c.conforme && c.etat !== "defaillant"
-  ).length;
-
-  // Strictement les articles ayant une réserve réelle (non conforme ou défaillant)
   const articlesAvecReserves = data.controles.filter(
-    (c) => !c.conforme || c.etat === "defaillant"
-  );
-
-  // Remarques informatives sur articles conformes (ex: "c'est bon", "emballage intact")
-  const observationsArticlesConformes = data.controles.filter(
-    (c) => c.conforme && c.etat !== "defaillant" && c.remarque.trim().length > 0
+    (c) => c.etat === "defaillant"
   );
 
   const ecartsQte = data.articles.filter(
@@ -1910,15 +2039,7 @@ function Step3EnregistrementDepositaire({
           </div>
         </CardHeader>
         <CardContent className="pt-0 space-y-3">
-          <div className="grid gap-3 sm:grid-cols-3 text-sm">
-            <div className="p-2.5 rounded bg-muted/60">
-              <span className="text-xs text-muted-foreground block">
-                Articles conformes
-              </span>
-              <span className="text-base font-semibold text-green-600 dark:text-green-400">
-                {conformesCount} / {data.articles.length}
-              </span>
-            </div>
+          <div className="grid gap-3 sm:grid-cols-2 text-sm">
             <div className="p-2.5 rounded bg-muted/60">
               <span className="text-xs text-muted-foreground block">
                 Articles avec réserve(s)
@@ -1974,43 +2095,7 @@ function Step3EnregistrementDepositaire({
                         variant="destructive"
                         className="text-[10px] shrink-0 self-start sm:self-auto"
                       >
-                        État : {ETAT_LABELS[c.etat]} — Non conforme
-                      </Badge>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Observations sur articles conformes (notes informatives) */}
-          {observationsArticlesConformes.length > 0 && (
-            <div className="space-y-1.5 pt-1">
-              <p className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
-                <Info className="h-3.5 w-3.5 text-primary" />
-                Remarques du magasinier sur les articles conformes :
-              </p>
-              <div className="space-y-1.5">
-                {observationsArticlesConformes.map((c) => {
-                  const art = data.articles.find((a) => a.id === c.articleId);
-                  return (
-                    <div
-                      key={c.articleId}
-                      className="text-xs p-2.5 rounded-lg bg-muted/60 border border-border text-foreground flex flex-col sm:flex-row sm:items-center justify-between gap-1.5"
-                    >
-                      <div>
-                        <span className="font-semibold text-foreground">
-                          {art?.designation || "Article"} :
-                        </span>{" "}
-                        <span className="text-muted-foreground">
-                          {c.remarque}
-                        </span>
-                      </div>
-                      <Badge
-                        variant="outline"
-                        className="text-[10px] shrink-0 self-start sm:self-auto text-muted-foreground border-border"
-                      >
-                        État : {ETAT_LABELS[c.etat]} — Conforme
+                        État : {ETAT_LABELS[c.etat]}
                       </Badge>
                     </div>
                   );
@@ -2480,7 +2565,7 @@ export function Step4PVReception({
           </CardContent>
           <CardFooter className="text-center text-xs text-muted-foreground print:text-gray-500">
             <div className="w-full text-center">
-              Document généré le {now} — AssetTrack © {new Date().getFullYear()}
+              Document généré le {now} — ComptaMatiere © {new Date().getFullYear()}
             </div>
           </CardFooter>
         </Card>
@@ -2676,7 +2761,7 @@ function Step3WaitingLogistique({
             BL {numeroBL} — en attente de la logistique
           </p>
           <p className="text-sm text-muted-foreground mt-1 max-w-md mx-auto">
-            {logistiqueName} doit apposer la 2ᵉ signature (chef de service 2) avant la validation finale. Aucune action ne vous est réservée sur cette étape.
+            {logistiqueName} doit apposer la 2ᵉ signature (Chef logistique) avant la validation finale. Aucune action ne vous est réservée sur cette étape.
           </p>
         </div>
       </CardContent>
@@ -2778,11 +2863,8 @@ export function Step3SignatureLogistique({
   // Le badge reflète l'ÉTAT RÉEL de la signature magasinier : il était écrit en
   // dur (« Certifié par le magasinier ») et s'affichait même sans certification.
   const magasinierCertifie = data.magasinierCertifie;
-  const conformesCount = data.controles.filter(
-    (c) => c.conforme && c.etat !== "defaillant"
-  ).length;
   const articlesAvecReserves = data.controles.filter(
-    (c) => !c.conforme || c.etat === "defaillant"
+    (c) => c.etat === "defaillant"
   );
   const ecartsQte = data.articles.filter(
     (a) => a.quantiteCommandee > 0 && a.quantiteLivree !== a.quantiteCommandee
@@ -2866,15 +2948,9 @@ export function Step3SignatureLogistique({
             </div>
           </CardHeader>
           <CardContent className="pt-0 space-y-3">
-            {/* Trois compteurs côte à côte à partir de `lg` : sous cette largeur
+            {/* Deux compteurs côte à côte à partir de `lg` : sous cette largeur
                 la carte est trop étroite, ils restent empilés. */}
-            <div className="grid gap-3 lg:grid-cols-3 text-sm">
-              <div className="p-2.5 rounded bg-muted/60">
-                <span className="text-xs text-muted-foreground block">Articles conformes</span>
-                <span className="text-base font-semibold text-green-600 dark:text-green-400">
-                  {conformesCount} / {data.articles.length}
-                </span>
-              </div>
+            <div className="grid gap-3 lg:grid-cols-2 text-sm">
               <div className="p-2.5 rounded bg-muted/60">
                 <span className="text-xs text-muted-foreground block">Articles avec réserve(s)</span>
                 <span className={`text-base font-semibold ${articlesAvecReserves.length > 0 ? "text-destructive" : "text-muted-foreground"}`}>
@@ -2908,7 +2984,7 @@ export function Step3SignatureLogistique({
                           <span>{c.remarque || "(Aucun motif saisi)"}</span>
                         </div>
                         <Badge variant="destructive" className="text-[10px] shrink-0 self-start sm:self-auto">
-                          État : {ETAT_LABELS[c.etat]} — Non conforme
+                          État : {ETAT_LABELS[c.etat]}
                         </Badge>
                       </div>
                     );
@@ -2927,7 +3003,7 @@ export function Step3SignatureLogistique({
 
       {/* Détail ligne par ligne — LECTURE SEULE. Le chef logistique
           consulte, il ne modifie rien : aucun contrôle éditable ici. Les
-          colonnes état/conformité proviennent de data.controles, donc
+          états proviennent de data.controles, donc
           exactement de ce que le magasinier a saisi à l'étape 2 (aucun
           recalcul différent de la synthèse). */}
       <Card>
@@ -2950,7 +3026,6 @@ export function Step3SignatureLogistique({
                 <TableHead className="text-right">Prix unit.</TableHead>
                 <TableHead className="text-right">Valeur</TableHead>
                 <TableHead>État constaté</TableHead>
-                <TableHead>Conformité</TableHead>
                 <TableHead>Photos</TableHead>
               </TableRow>
             </TableHeader>
@@ -2986,19 +3061,6 @@ export function Step3SignatureLogistique({
                           className={ETAT_COLORS[controle.etat]}
                         >
                           {ETAT_LABELS[controle.etat]}
-                        </Badge>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">—</span>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      {controle?.conforme === false ? (
-                        <Badge variant="destructive" className="text-xs">
-                          Réserve
-                        </Badge>
-                      ) : controle?.conforme === true ? (
-                        <Badge className="bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400 text-xs">
-                          Conforme
                         </Badge>
                       ) : (
                         <span className="text-xs text-muted-foreground">—</span>
@@ -3111,7 +3173,6 @@ export function receptionDepuisEntree(entree: EntreeRecord): {
       // réapparaissent ici après un simple rechargement de page.
       photos: l.photos ?? [],
       etat: (l.etat ?? "neuf") as EtatConstate,
-      conforme: l.conforme ?? false,
       remarque: l.observation ?? "",
     };
   });
@@ -3215,11 +3276,14 @@ function OngletsTraitement({
   onChange,
   nbATraiter,
   nbTraitees,
+  afficherTraites = true,
 }: {
   vue: "traitement" | "traites";
   onChange: (v: "traitement" | "traites") => void;
   nbATraiter: number;
   nbTraitees: number;
+  /** Admin : seul l'onglet « À traiter » est proposé. */
+  afficherTraites?: boolean;
 }) {
   const onglet = (actif: boolean) =>
     `px-3 py-1.5 rounded-md text-sm font-medium transition-colors flex items-center gap-1.5 ${
@@ -3241,18 +3305,20 @@ function OngletsTraitement({
           </Badge>
         )}
       </button>
-      <button
-        type="button"
-        onClick={() => onChange("traites")}
-        className={onglet(vue === "traites")}
-      >
-        Articles traités
-        {nbTraitees > 0 && (
-          <Badge variant="secondary" className="px-1.5 min-w-5 h-5">
-            {nbTraitees}
-          </Badge>
-        )}
-      </button>
+      {afficherTraites && (
+        <button
+          type="button"
+          onClick={() => onChange("traites")}
+          className={onglet(vue === "traites")}
+        >
+          Articles traités
+          {nbTraitees > 0 && (
+            <Badge variant="secondary" className="px-1.5 min-w-5 h-5">
+              {nbTraitees}
+            </Badge>
+          )}
+        </button>
+      )}
     </div>
   );
 }
@@ -3275,14 +3341,26 @@ function nomenclatureDesLignes(lignes: EntreeLigne[]): string {
   return lignes.find((l) => l.nomenclature)?.nomenclature || "—";
 }
 
+/** Désignations des articles d'une entrée (une seule occurrence chacune), la
+ *  première ligne en tête : « — » quand aucune ligne n'est rattachée. */
+function designationsDesLignes(lignes: EntreeLigne[]): string {
+  const noms = lignes
+    .map((l) => (l.designation || "").trim())
+    .filter((nom) => nom.length > 0 && nom !== "—");
+  return Array.from(new Set(noms)).join(", ") || "—";
+}
+
 export function ListeEntreesATraiter({
   entrees,
   role,
   onOuvrir,
+  lectureSeule = false,
 }: {
   entrees: EntreeRecord[];
   role: AppRole;
   onOuvrir: (e: EntreeRecord) => void;
+  /** Admin : la file reste consultable, mais aucune action « Traiter ». */
+  lectureSeule?: boolean;
 }) {
   if (entrees.length === 0) {
     return (
@@ -3328,28 +3406,28 @@ export function ListeEntreesATraiter({
             <TableRow>
               <TableHead>Nomenclature</TableHead>
               <TableHead>Date</TableHead>
+              <TableHead>Désignation</TableHead>
               <TableHead>Fournisseur</TableHead>
               <TableHead>Bon de livraison</TableHead>
               <TableHead>Numéro</TableHead>
-              <TableHead className="text-right">Lignes</TableHead>
-              <TableHead className="text-right">Réserves</TableHead>
               <TableHead>Statut</TableHead>
-              <TableHead />
+              {!lectureSeule && <TableHead />}
             </TableRow>
           </TableHeader>
           <TableBody>
             {triees.map((e) => {
               const lignes = e.lignes ?? [];
-              const reserves = lignes.filter(
-                (l) => l.conforme === false || l.etat === "defaillant"
-              ).length;
               const bl = e.admin?.bonLivraison;
               const nomenclature = nomenclatureDesLignes(lignes);
+              const designation = designationsDesLignes(lignes);
               return (
                 <TableRow key={e.id} className="hover:bg-muted/40">
                   <TableCell className="font-mono text-xs">{nomenclature}</TableCell>
                   <TableCell className="whitespace-nowrap">
                     {new Date(e.dateEntree).toLocaleDateString("fr-FR")}
+                  </TableCell>
+                  <TableCell className="max-w-[220px] truncate" title={designation}>
+                    {designation}
                   </TableCell>
                   <TableCell className="max-w-[180px] truncate">
                     {e.fournisseur || "—"}
@@ -3367,30 +3445,22 @@ export function ListeEntreesATraiter({
                     )}
                   </TableCell>
                   <TableCell className="font-mono text-xs">{e.reference}</TableCell>
-                  <TableCell className="text-right">{lignes.length}</TableCell>
-                  <TableCell className="text-right">
-                    {reserves > 0 ? (
-                      <span className="text-destructive font-semibold">
-                        {reserves}
-                      </span>
-                    ) : (
-                      <span className="text-muted-foreground">0</span>
-                    )}
-                  </TableCell>
                   <TableCell>
                     <Badge variant="outline">{e.statut}</Badge>
                   </TableCell>
-                  <TableCell className="text-right">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="gap-1.5 h-8"
-                      onClick={() => onOuvrir(e)}
-                    >
-                      Traiter
-                      <ArrowRight className="h-3 w-3" />
-                    </Button>
-                  </TableCell>
+                  {!lectureSeule && (
+                    <TableCell className="text-right">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="gap-1.5 h-8"
+                        onClick={() => onOuvrir(e)}
+                      >
+                        Traiter
+                        <ArrowRight className="h-3 w-3" />
+                      </Button>
+                    </TableCell>
+                  )}
                 </TableRow>
               );
             })}
@@ -3457,11 +3527,10 @@ export function ListeEntreesTraitees({
             <TableRow>
               <TableHead>Nomenclature</TableHead>
               <TableHead>Date</TableHead>
+              <TableHead>Désignation</TableHead>
               <TableHead>Fournisseur</TableHead>
               <TableHead>Bon de livraison</TableHead>
               <TableHead>Numéro</TableHead>
-              <TableHead className="text-right">Lignes</TableHead>
-              <TableHead className="text-right">Réserves</TableHead>
               <TableHead>Statut</TableHead>
               <TableHead />
             </TableRow>
@@ -3469,15 +3538,16 @@ export function ListeEntreesTraitees({
           <TableBody>
             {trieesParNomenclature.map((e) => {
               const lignes = e.lignes ?? [];
-              const reserves = lignes.filter(
-                (l) => l.conforme === false || l.etat === "defaillant"
-              ).length;
               const nomenclature = nomenclatureDesLignes(lignes);
+              const designation = designationsDesLignes(lignes);
               return (
                 <TableRow key={e.id}>
                   <TableCell className="font-mono text-xs">{nomenclature}</TableCell>
                   <TableCell className="whitespace-nowrap">
                     {new Date(e.dateEntree).toLocaleDateString("fr-FR")}
+                  </TableCell>
+                  <TableCell className="max-w-[220px] truncate" title={designation}>
+                    {designation}
                   </TableCell>
                   <TableCell className="max-w-[180px] truncate">
                     {e.fournisseur || "—"}
@@ -3486,16 +3556,6 @@ export function ListeEntreesTraitees({
                     {e.admin?.bonLivraison || "—"}
                   </TableCell>
                   <TableCell className="font-mono text-xs">{e.reference}</TableCell>
-                  <TableCell className="text-right">{lignes.length}</TableCell>
-                  <TableCell className="text-right">
-                    {reserves > 0 ? (
-                      <span className="text-destructive font-semibold">
-                        {reserves}
-                      </span>
-                    ) : (
-                      <span className="text-muted-foreground">0</span>
-                    )}
-                  </TableCell>
                   <TableCell>
                     <Badge
                       variant="outline"
@@ -3656,7 +3716,6 @@ export function DetailEntreeTraitee({
                 <TableHead>Désignation</TableHead>
                 <TableHead className="text-right">Quantité</TableHead>
                 <TableHead>État constaté</TableHead>
-                <TableHead>Conformité</TableHead>
                 <TableHead>Observation</TableHead>
                 <TableHead>Photos</TableHead>
               </TableRow>
@@ -3682,25 +3741,12 @@ export function DetailEntreeTraitee({
                       </span>
                     )}
                   </TableCell>
-                  <TableCell>
-                    {l.conforme === false ? (
-                      <Badge variant="destructive" className="text-xs">
-                        Réserve
-                      </Badge>
-                    ) : l.conforme === true ? (
-                      <Badge className="bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400 text-xs">
-                        Conforme
-                      </Badge>
-                    ) : (
-                      <span className="text-xs text-muted-foreground">—</span>
-                    )}
-                  </TableCell>
                   <TableCell className="text-sm text-muted-foreground">
                     {l.observation || "—"}
                   </TableCell>
                   {/* Pièces jointes du contrôle, DANS la ligne : même logique
                       que le PV et l'étape logistique — la photo se lit avec la
-                      désignation, l'état et la conformité, sans chasse à un
+                      désignation et l'état, sans chasse à un
                       bloc séparé sous le tableau. */}
                   <TableCell>
                     <CellulePhotos photos={l.photos} designation={l.designation} />
@@ -3942,6 +3988,13 @@ export function MaterialEntry({
   // dépendances stables) pour ré-ancrer l'écran sur la MÊME entrée après un
   // rafraîchissement, au lieu d'en substituer une autre.
   const entreeServeurRef = useRef<EntreeRecord | null>(null);
+  const controlePhysiqueRef = useRef<HTMLDivElement>(null);
+  // Clic « Traiter » depuis la liste « À traiter » : on mémorise la pièce à
+  // amener à l'écran. Le défilement est déclenché APRÈS le rendu (effet),
+  // jamais juste après le setState : à cet instant la liste est encore dans le
+  // DOM et sa disparition décale la position visée — le magasinier restait
+  // alors sur la liste au lieu du contrôle physique.
+  const defilerVersControleRef = useRef<string | null>(null);
   // Pièce demandée par la cloche du navbar. Miroir REF : chargerEtatServeur
   // (callback à dépendances stables) doit pouvoir la lire sans être recreé à
   // chaque clic sur une notification.
@@ -3966,7 +4019,7 @@ export function MaterialEntry({
 
   // ─── Hydratation depuis l'API (Étape 4) ───
   // L'état de l'écran est reconstruit depuis fetchEntrees() : statut, flags
-  // de signature, lignes (etat/conforme). Aucun repli silencieux sur le
+  // de signature, lignes (état). Aucun repli silencieux sur le
   // localStorage : en cas d'indisponibilité, l'écran affiche une erreur et
   // un bouton Réessayer. Choix de routage (documenté) : l'écran cible la
   // DERNIÈRE entrée active du serveur — c'est le flux mono-réception en
@@ -4215,6 +4268,11 @@ export function MaterialEntry({
   // signature (consultation seule). Dérivés de la dernière lecture serveur —
   // aucune liste séparée à resynchroniser.
   const [vue, setVue] = useState<"traitement" | "traites">("traitement");
+  // Retour explicite à la file de traitement depuis une pièce ouverte : la
+  // liste est réaffichée même s'il n'y a qu'une seule pièce en attente (sinon
+  // le rechargement rouvrirait cette pièce et le bouton Retour serait sans
+  // effet).
+  const [retourListe, setRetourListe] = useState(false);
   const [entreeTraiteeOuverte, setEntreeTraiteeOuverte] = useState<EntreeRecord | null>(null);
   const entreesATraiter = useMemo(
     () => (entreesChargees ?? []).filter((e) => entreeResteATraiter(e, activeRole)),
@@ -4227,6 +4285,11 @@ export function MaterialEntry({
       ),
     [entreesChargees, activeRole]
   );
+  // File « À traiter » affichée : plusieurs pièces attendent le rôle, ou
+  // l'utilisateur est revenu en arrière depuis une pièce ouverte.
+  const listeATraiterVisible =
+    (!!multiAttente && multiAttente.references.length > 1) ||
+    (retourListe && entreesATraiter.length > 0);
 
   // ─── currentStep dérivé du serveur (Étape 4) ───
   // L'étape d'accueil de chaque rôle est reconstruite depuis les FLAGS
@@ -4389,7 +4452,6 @@ export function MaterialEntry({
             existing || {
               articleId: article.id,
               etat: "neuf" as EtatConstate,
-              conforme: false,
               remarque: "",
             }
           );
@@ -4402,6 +4464,9 @@ export function MaterialEntry({
 
   const handleSelectionnerEntree = (e: EntreeRecord) => {
     modifieLocalementRef.current = false;
+    setRetourListe(false);
+    setVue("traitement");
+    setEntreeTraiteeOuverte(null);
     setEntreeServeur(e);
     entreeServeurRef.current = e;
     const h = receptionDepuisEntree(e);
@@ -4410,8 +4475,52 @@ export function MaterialEntry({
     setMultiAttente(null);
     setPiecesEnAttente([]);
     setLogistiqueCertifie(!!e.signatures?.chefService2);
-    setCurrentStep(stepDepuisEntree(e));
+    setCurrentStep(activeRole === "magasinier" ? 2 : stepDepuisEntree(e));
+    // Le défilement est joué par l'effet ci-dessous, une fois la liste "À
+    // traiter" retirée du DOM : la cible est alors à sa position finale.
+    defilerVersControleRef.current = String(e.id);
   };
+
+  // « Retour » depuis une pièce ouverte : on referme la pièce et on réaffiche
+  // la file « À traiter » (sans rechargement serveur, qui rouvrirait la pièce
+  // quand une seule attend).
+  const handleRetourListe = () => {
+    modifieLocalementRef.current = false;
+    setEntreeServeur(null);
+    entreeServeurRef.current = null;
+    setReceptionData(createInitialData(false));
+    setLogistiqueCertifie(false);
+    setCurrentStep(2);
+    setRetourListe(true);
+    defilerVersControleRef.current = null;
+    if (typeof window.scrollTo === "function") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
+
+  // Après saisie des articles manquants : relire la pièce depuis le serveur
+  // (les lignes viennent d'être créées) puis rouvrir son contrôle physique.
+  const handleArticlesAjoutes = async () => {
+    const courant = entreeServeurRef.current;
+    if (!courant) return;
+    const fraiche = await fetchEntreeParId(String(courant.id));
+    handleSelectionnerEntree(fraiche);
+    await chargerEtatServeur({ silencieux: true });
+  };
+
+  // Amène la pièce ouverte par « Traiter » directement sur l'écran de contrôle
+  // physique (haut de l'écran), et non en bas d'une page qu'il faut défiler.
+  useEffect(() => {
+    const cible = defilerVersControleRef.current;
+    if (cible == null) return;
+    if (!entreeServeur || String(entreeServeur.id) !== cible) return;
+    defilerVersControleRef.current = null;
+    const noeud = controlePhysiqueRef.current;
+    if (!noeud) return;
+    window.requestAnimationFrame(() => {
+      noeud.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    });
+  }, [entreeServeur?.id]);
 
   // ─── Ouverture demandée depuis la cloche du navbar ───
   // Au montage, la sélection est déjà faite par chargerEtatServeur (qui lit
@@ -4476,7 +4585,7 @@ export function MaterialEntry({
       }
       case 2: {
         const hasUnjustifiedAnomalies = receptionData.controles.some(
-          (c) => (!c.conforme || c.etat === "defaillant") && !c.remarque.trim()
+          (c) => c.etat === "defaillant" && !c.remarque.trim()
         );
         // Chaque article doit avoir son état renseigné (le serveur refuse
         // sinon la signature : « contrôle incomplet »).
@@ -4587,7 +4696,7 @@ export function MaterialEntry({
 
     if (currentStep === 2) {
       // Étape 2 branchée sur l'API réelle : signature chef_service_1 groupée
-      // avec le détail du contrôle par article (etat/conforme/observations)
+      // avec le détail du contrôle par article (etat/observations)
       // en UN SEUL appel (POST /api/entrees/:documentId/sign). En cas de
       // contrôle incomplet le serveur refuse AVANT de poser la signature :
       // on reste à l'étape 2 avec les articles concernés mis en évidence.
@@ -4623,7 +4732,6 @@ export function MaterialEntry({
           return {
             numero_ordre: receptionData.articles.indexOf(art!) + 1,
             etat: c.etat,
-            conforme: c.conforme,
             observations: c.remarque.trim() || undefined,
           };
         });
@@ -4945,6 +5053,7 @@ export function MaterialEntry({
   const fileDeTraitementVide =
     (isFixedMagasinier || isFixedLogistique) &&
     !entreeServeur &&
+    !retourListe &&
     !multiAttente &&
     entreesATraiter.length === 0 &&
     !receptionData.magasinierCertifie;
@@ -4993,6 +5102,7 @@ export function MaterialEntry({
           onChange={setVue}
           nbATraiter={entreesATraiter.length}
           nbTraitees={entreesTraitees.length}
+          afficherTraites={!isAdmin}
         />
 
         {entreeTraiteeOuverte ? (
@@ -5029,6 +5139,18 @@ export function MaterialEntry({
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap justify-end">
+          {entreeServeur && entreesATraiter.length > 0 && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleRetourListe}
+              className="gap-1.5"
+              title="Revenir à la file « À traiter »"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Retour
+            </Button>
+          )}
           {isMagasinierSession && (
             <Step2Badge certified={receptionData.magasinierCertifie} />
           )}
@@ -5120,6 +5242,7 @@ export function MaterialEntry({
         onChange={setVue}
         nbATraiter={entreesATraiter.length}
         nbTraitees={entreesTraitees.length}
+        afficherTraites={!isAdmin}
       />
 
       {/* Les notifications du rôle connecté vivent désormais dans la cloche du
@@ -5130,11 +5253,12 @@ export function MaterialEntry({
           l'écran de contrôle dessus). Aucune n'est ouverte automatiquement,
           pour ne pas risquer d'agir sur la mauvaise pièce — sauf demande
           explicite, via une notification de la cloche (entreeCibleId). */}
-      {multiAttente && multiAttente.references.length > 1 && (
+      {listeATraiterVisible && (
         <ListeEntreesATraiter
           entrees={entreesATraiter}
           role={activeRole}
           onOuvrir={handleSelectionnerEntree}
+          lectureSeule={isAdmin}
         />
       )}
 
@@ -5257,13 +5381,20 @@ export function MaterialEntry({
                   ) : (
                     notifications.map((n: NotificationEtape) => {
                       const e = entreesChargees?.find((ent) => ent.id === n.entreeId);
+                      // Admin : simple affichage, aucune ouverture directe du
+                      // contrôle physique depuis la cloche.
+                      const ouvrable = !isAdmin && !!e;
                       return (
                         <div
                           key={n.id}
                           onClick={() => {
-                            if (e) handleSelectionnerEntree(e);
+                            if (ouvrable && e) handleSelectionnerEntree(e);
                           }}
-                          className="px-3 py-2.5 border-b border-border/60 last:border-0 hover:bg-muted/60 cursor-pointer transition-colors"
+                          className={`px-3 py-2.5 border-b border-border/60 last:border-0 ${
+                            ouvrable
+                              ? "hover:bg-muted/60 cursor-pointer transition-colors"
+                              : ""
+                          }`}
                         >
                           <div className="flex items-start gap-2">
                             {n.type === "ecart" ? (
@@ -5348,34 +5479,45 @@ export function MaterialEntry({
           jeu de données VIDE de repli (aucune entrée présélectionnée),
           `step1Complete` valait false et l'écran annonçait à tort « aucun
           matériel à contrôler » alors que les articles attendaient. */}
-      {isMagasinierSession &&
-        !(multiAttente && multiAttente.references.length > 1) &&
-        !step1Complete(receptionData) && (
-          <MagasinierLockedNotice depositaireName={depositaireName} />
-        )}
-      {isMagasinierSession &&
-        step1Complete(receptionData) &&
-        !receptionData.magasinierCertifie && (
-          <Step2ControleMagasinier
-            data={receptionData}
-            extra={extra}
-            onChange={handleDataChange}
-            canEdit={!isAdmin && canPerformStepAction(activeRole, 2)}
-            requiredRoleLabel={ROLES_CONFIG.magasinier.label}
-            depositaireName={depositaireName}
-            articlesIncomplets={articlesIncomplets}
-            certifying={isSubmitting}
-          />
-        )}
-      {isMagasinierSession &&
-        step1Complete(receptionData) &&
-        receptionData.magasinierCertifie && (
-          <MagasinierDoneCard
-            numeroBL={receptionData.numeroBL}
-            onOpenJournal={() => onNavigate?.("journal")}
-            onOpenPV={() => setCurrentStep(4)}
-          />
-        )}
+      <div ref={controlePhysiqueRef}>
+        {isMagasinierSession &&
+          entreeServeur &&
+          receptionData.articles.length === 0 && (
+            <SaisieArticlesManquants
+              entree={entreeServeur}
+              onEnregistre={handleArticlesAjoutes}
+            />
+          )}
+        {isMagasinierSession &&
+          !listeATraiterVisible &&
+          receptionData.articles.length > 0 &&
+          !step1Complete(receptionData) && (
+            <MagasinierLockedNotice depositaireName={depositaireName} />
+          )}
+        {isMagasinierSession &&
+          step1Complete(receptionData) &&
+          !receptionData.magasinierCertifie && (
+            <Step2ControleMagasinier
+              data={receptionData}
+              extra={extra}
+              onChange={handleDataChange}
+              canEdit={!isAdmin && canPerformStepAction(activeRole, 2)}
+              requiredRoleLabel={ROLES_CONFIG.magasinier.label}
+              depositaireName={depositaireName}
+              articlesIncomplets={articlesIncomplets}
+              certifying={isSubmitting}
+            />
+          )}
+        {isMagasinierSession &&
+          step1Complete(receptionData) &&
+          receptionData.magasinierCertifie && (
+            <MagasinierDoneCard
+              numeroBL={receptionData.numeroBL}
+              onOpenJournal={() => onNavigate?.("journal")}
+              onOpenPV={() => setCurrentStep(4)}
+            />
+          )}
+      </div>
       {!isMagasinierSession && currentStep === 1 && (
         <Step1BonLivraison
           data={receptionData}

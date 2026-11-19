@@ -331,14 +331,14 @@ describe("Saisie étape 1 — rapprochement fiable de la désignation", () => {
     // c) Le contrat de signature (4 étapes = 3 signatures serveur) est intact.
     postSpy.mockResolvedValue({ data: { data: {}, meta: {} } } as never);
     await signerEntree("doc-entree-1", "chef_service_1", [
-      { numero_ordre: 1, etat: "neuf" as never, conforme: true },
+      { numero_ordre: 1, etat: "neuf" },
     ]);
     const [chemin, corps] = postSpy.mock.calls.at(-1)!;
     expect(chemin).toBe("/api/entrees/doc-entree-1/sign");
     expect(corps).toEqual({
       data: {
         role: "chef_service_1",
-        controles: [{ numero_ordre: 1, etat: "neuf", conforme: true }],
+        controles: [{ numero_ordre: 1, etat: "neuf" }],
       },
     });
     expect(String(chemin)).not.toContain("upload");

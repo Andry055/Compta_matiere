@@ -32,6 +32,13 @@ const {
   ADMIN_ROLE,
 } = require('../../../utils/roleGuard');
 const { circuitTransfert } = require('../utils/signatureRule');
+const {
+  findUtilisateursParDirection,
+} = require('../../../utils/destinatairesNotifications');
+const {
+  creerEntreesTransfert,
+  distribuerNotifications,
+} = require('../../notification-outbox/services/notification-outbox');
 
 const TRANSFERT_UID = 'api::transfert.transfert';
 const MOUVEMENT_UID = 'api::mouvement.mouvement';
@@ -182,6 +189,77 @@ function normaliserLibelle(valeur) {
     .toLowerCase()
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+async function notifierDirectionDestinataire(app, transfert) {
+  try {
+    const libelleDestination = String(
+      transfert.direction_destinataire || transfert.direction || ''
+    ).trim();
+    if (!libelleDestination) {
+      app.log.warn(
+        `[transfert] ${transfert.reference} validé sans direction destinataire : notification non envoyée.`
+      );
+      return;
+    }
+
+    const directions = await app.documents(DIRECTION_UID).findMany({
+      fields: ['documentId', 'nom_direction', 'abreviation'],
+      limit: -1,
+    });
+    const libelleNormalise = normaliserLibelle(libelleDestination);
+    const direction = (directions || []).find((row) =>
+      [row.nom_direction, row.abreviation].some(
+        (libelle) => normaliserLibelle(libelle) === libelleNormalise
+      )
+    );
+    if (!direction) {
+      app.log.warn(
+        `[transfert] Direction destinataire "${libelleDestination}" introuvable pour ${transfert.reference} : notification non envoyée.`
+      );
+      return;
+    }
+
+    const destinataires = await findUtilisateursParDirection(
+      app,
+      direction.documentId
+    );
+    if (destinataires.length === 0) {
+      app.log.warn(
+        `[transfert] Aucun utilisateur associé à la direction destinataire "${libelleDestination}" pour ${transfert.reference}.`
+      );
+      return;
+    }
+
+    const date = transfert.date_signature_logistique || new Date().toISOString();
+    const payload = {
+      transferDocumentId: transfert.documentId,
+      reference: transfert.reference,
+      direction: direction.nom_direction || libelleDestination,
+      origine: transfert.direction || '—',
+      materiel: transfert.materiel || '—',
+      quantite: Number(transfert.quantite) || 0,
+      date,
+      message: `Le transfert ${transfert.reference} est validé : ${transfert.materiel || 'le matériel'} rejoint votre direction (${direction.nom_direction || libelleDestination}) depuis ${transfert.direction || '—'}.`,
+    };
+
+    await creerEntreesTransfert(
+      app,
+      transfert.documentId,
+      destinataires,
+      payload
+    );
+    const resultat = await distribuerNotifications(app);
+    if (resultat.echecs > 0) {
+      app.log.warn(
+        `[transfert] ${resultat.echecs} notification(s) de ${transfert.reference} restent à distribuer.`
+      );
+    }
+  } catch (e) {
+    app.log.warn(
+      `[transfert] Échec de la notification à la direction destinataire pour ${transfert.reference} : ${e.message}`
+    );
+  }
 }
 
 /**
@@ -571,6 +649,9 @@ module.exports = guardedCoreController(createCoreController, TRANSFERT_UID, {
     );
 
     const finale = await loadTransfert(app, documentId);
+    if (statutFinal === 'validee') {
+      await notifierDirectionDestinataire(app, finale);
+    }
     return { data: finale, meta: { signatures: nbSignatures, statut: statutFinal } };
   },
 });

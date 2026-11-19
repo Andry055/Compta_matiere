@@ -221,17 +221,23 @@ export class SortiesActionsStore {
             (sortie) => ordresAAutoriser([sortie]).length === 1
           );
         }
-        if (demandeDepositaire) {
-          if (totalDepositaire === null || ordresDepositaire === null) echec = true;
-          if (ordresDepositaire) {
-            // Éligibilité DU RÔLE : signature 1 posée (magasinier), signature 2
-            // absente (dépositaire) → l'ordre vient d'être validé en préparation.
-            this.alertesDepositaire = recalculerAlertes(
-              this.alertesDepositaire,
-              ordresDepositaire,
-              estASignerParDepositaire
-            );
-          }
+      }
+      if (demandeDepositaire) {
+        if (totalDepositaire === null || ordresDepositaire === null) echec = true;
+        if (ordresDepositaire) {
+          // Contrairement aux nouvelles sorties à préparer, toute sortie
+          // déjà signée par le magasinier doit rester visible au dépositaire,
+          // même si elle existait avant son premier chargement de la cloche.
+          const etatInitialise = this.alertesDepositaire.initialise
+            ? this.alertesDepositaire
+            : { ...this.alertesDepositaire, initialise: true };
+          // Éligibilité DU RÔLE : signature 1 posée (magasinier), signature 2
+          // absente (dépositaire) → l'ordre vient d'être validé en préparation.
+          this.alertesDepositaire = recalculerAlertes(
+            etatInitialise,
+            ordresDepositaire,
+            estASignerParDepositaire
+          );
         }
       }
 

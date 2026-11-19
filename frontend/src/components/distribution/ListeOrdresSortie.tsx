@@ -14,16 +14,32 @@ import {
 import {
   Button
 } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   CheckCircle,
   RefreshCw,
   Truck,
   User,
   FileSpreadsheet,
-  FileDown
+  FileDown,
+  FolderOpen,
+  ExternalLink,
+  Paperclip
 } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle
+} from "@/components/ui/dialog";
 import { useSortiesLive } from "@/lib/useSortiesLive";
-import { fetchSessionRole, SortieRecord } from "@/lib/api";
+import {
+  fetchSessionRole,
+  uploadPiecesJointesSortie,
+  SortieRecord
+} from "@/lib/api";
+import type { PieceJointeSortie } from "@/lib/movements";
 import { mapStrapiUser } from "@/lib/session";
 import { preparerSortie } from "@/lib/api";
 import { estAPreparerPourMagasinier, ordresAAutoriser } from "@/lib/sortieControle";
@@ -35,6 +51,14 @@ import {
 import { toast } from "sonner";
 import { DepositaireOrdreSortie } from "./DepositaireOrdreSortie";
 import { RemiseOrdreSortie } from "./RemiseOrdreSortie";
+
+/** Taille lisible d'une pièce jointe (« 240 Ko »), sans dépendance. */
+function formatTaille(octets?: number): string {
+  if (!octets || octets <= 0) return "";
+  if (octets < 1024) return `${octets} o`;
+  if (octets < 1024 * 1024) return `${Math.round(octets / 1024)} Ko`;
+  return `${(octets / (1024 * 1024)).toFixed(1)} Mo`;
+}
 
 interface ListeOrdresSortieProps {
   /** Fonction appelée lorsqu'une sortie est sélectionnée (optionnel) */
@@ -61,6 +85,10 @@ export function ListeOrdresSortie({
   const [remiseRecemmentEnregistree, setRemiseRecemmentEnregistree] =
     useState<SortieRecord | null>(null);
   const [exportEnCours, setExportEnCours] = useState<"excel" | "pdf" | null>(null);
+  // Dossier de l'ordre : pièces jointes consultables/téléchargeables (PDF,
+  // images). Le dépositaire peut en ajouter après la création.
+  const [dossierOuvert, setDossierOuvert] = useState<SortieRecord | null>(null);
+  const [envoiPieces, setEnvoiPieces] = useState(false);
   useEffect(() => {
     if (filtreStatut) {
       const nouveauStatut = typeof filtreStatut === "object" ? filtreStatut.statut : filtreStatut;
@@ -108,6 +136,36 @@ export function ListeOrdresSortie({
   // carte ne déclenche donc que le sondage partagé, pas une requête de plus.
   const magasinerAPreparedCount = totalEnPreparation ?? 0;
   const isLoadingCount = totalEnPreparation === null;
+
+  const ajouterPiecesJointes = async (fichiers: File[]) => {
+    if (!dossierOuvert || fichiers.length === 0) return;
+    if (!dossierOuvert.idNumerique) {
+      toast.error("Impossible d'identifier l'ordre côté serveur.");
+      return;
+    }
+    setEnvoiPieces(true);
+    try {
+      const ajoutees: PieceJointeSortie[] = await uploadPiecesJointesSortie(
+        dossierOuvert.idNumerique,
+        fichiers
+      );
+      setDossierOuvert((precedent) =>
+        precedent
+          ? {
+              ...precedent,
+              piecesJointes: [...(precedent.piecesJointes ?? []), ...ajoutees],
+            }
+          : precedent
+      );
+      toast.success(`${ajoutees.length} pièce(s) jointe(s) ajoutée(s)`);
+      void refresh();
+    } catch (error) {
+      console.error("Erreur lors de l'envoi des pièces jointes :", error);
+      toast.error("Impossible d'envoyer les pièces jointes.");
+    } finally {
+      setEnvoiPieces(false);
+    }
+  };
 
   const exporter = async (format: "excel" | "pdf") => {
     setExportEnCours(format);
@@ -453,7 +511,7 @@ export function ListeOrdresSortie({
                         </span>
                       </div>
                     </div>
-                    <div className="mt-3 pt-2 border-t border-border flex items-center justify-between">
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
                       <div className="text-xs text-muted-foreground space-y-1">
                         <div className="font-medium text-foreground mb-1">Progression des signatures :</div>
                         <div className="flex items-center gap-4">
@@ -471,30 +529,47 @@ export function ListeOrdresSortie({
                           </span>
                         </div>
                       </div>
-                      {userRole === "depositaire" && sortie.statut === "En préparation" && (
-                        <DepositaireOrdreSortie
-                          sortie={sortie}
-                          onSuccess={() => void refresh()}
-                          onError={() => {
-                            void refresh();
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          aria-haspopup="dialog"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setDossierOuvert(sortie);
                           }}
-                        />
-                      )}
-                      {userRole === "depositaire" &&
-                        activeTab === "a_remettre" &&
-                        estARemettre(sortie) && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setRemiseOuverte(remiseOuverte === sortie.id ? null : sortie.id);
+                        >
+                          <FolderOpen className="mr-2 h-3 w-3" />
+                          Dossier
+                          {(sortie.piecesJointes?.length ?? 0) > 0
+                            ? ` (${sortie.piecesJointes!.length})`
+                            : ""}
+                        </Button>
+                        {userRole === "depositaire" && sortie.statut === "En préparation" && (
+                          <DepositaireOrdreSortie
+                            sortie={sortie}
+                            onSuccess={() => void refresh()}
+                            onError={() => {
+                              void refresh();
                             }}
-                            aria-expanded={remiseOuverte === sortie.id}
-                          >
-                            Remettre
-                          </Button>
+                          />
                         )}
+                        {userRole === "depositaire" &&
+                          activeTab === "a_remettre" &&
+                          estARemettre(sortie) && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setRemiseOuverte(remiseOuverte === sortie.id ? null : sortie.id);
+                              }}
+                              aria-expanded={remiseOuverte === sortie.id}
+                            >
+                              Remettre
+                            </Button>
+                          )}
+                      </div>
                     </div>
 
                     {/* Panneau de remise (dépositaire comptable, onglet « À remettre »). */}
@@ -517,6 +592,83 @@ export function ListeOrdresSortie({
             </div>
           )}
         </div>
+
+        {/* Dossier de l'ordre : pièces jointes consultables et téléchargeables
+            (PDF, images). Le dépositaire peut en ajouter après coup. */}
+        <Dialog
+          open={dossierOuvert !== null}
+          onOpenChange={(ouvert) => {
+            if (!ouvert) setDossierOuvert(null);
+          }}
+        >
+          <DialogContent className="max-w-lg">
+            <DialogHeader>
+              <DialogTitle>Dossier {dossierOuvert?.reference ?? ""}</DialogTitle>
+              <DialogDescription>
+                Pièces jointes de l'ordre de sortie (PDF, images).
+              </DialogDescription>
+            </DialogHeader>
+
+            {dossierOuvert && (dossierOuvert.piecesJointes?.length ?? 0) > 0 ? (
+              <ul className="space-y-2">
+                {dossierOuvert.piecesJointes!.map((piece, index) => (
+                  <li
+                    key={`${piece.id ?? piece.url}-${index}`}
+                    className="flex items-center justify-between gap-3 rounded-md border border-border px-3 py-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium">{piece.nom}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {[formatTaille(piece.taille), piece.mime]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                    </div>
+                    <Button asChild size="sm" variant="outline">
+                      <a href={piece.url} target="_blank" rel="noreferrer">
+                        <ExternalLink className="mr-2 h-3 w-3" />
+                        Ouvrir
+                      </a>
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                Aucune pièce jointe pour cet ordre.
+              </p>
+            )}
+
+            {userRole === "depositaire" && (
+              <div className="space-y-2 border-t border-border pt-3">
+                <label
+                  htmlFor="ajout-pieces-jointes"
+                  className="text-sm font-medium"
+                >
+                  Ajouter des pièces jointes
+                </label>
+                <Input
+                  id="ajout-pieces-jointes"
+                  type="file"
+                  multiple
+                  accept=".pdf,image/*"
+                  disabled={envoiPieces}
+                  onChange={(e) => {
+                    const fichiers = Array.from(e.target.files ?? []);
+                    e.target.value = "";
+                    void ajouterPiecesJointes(fichiers);
+                  }}
+                />
+                <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                  <Paperclip className="h-3 w-3" />
+                  {envoiPieces
+                    ? "Envoi en cours…"
+                    : "PDF ou images, plusieurs fichiers possibles."}
+                </p>
+              </div>
+            )}
+          </DialogContent>
+        </Dialog>
       </CardContent>
     </Card>
   );

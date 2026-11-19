@@ -2,6 +2,7 @@ import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import ExcelJS from "exceljs";
 import { SortieRecord } from "./movements";
+import { chargerLogoMtefop } from "./ordreDocument";
 import { nombreEnLettresFr, arrondirAriary } from "./nombreEnLettres";
 
 /**
@@ -193,7 +194,16 @@ export function modeleBonSortie(sortie: SortieRecord): BonSortieDocument {
       },
     ],
     detenteur: {
-      nom: sortie.detenteurNom || "",
+      // Repli : le détenteur enregistré à la remise, sinon la personne à qui
+      // le matériel est remis (demandeur / bénéficiaire de l'ordre).
+      nom:
+        sortie.detenteurNom ||
+        (sortie.demandeur && sortie.demandeur !== "—"
+          ? sortie.demandeur
+          : "") ||
+        (sortie.beneficiaire && sortie.beneficiaire !== "—"
+          ? sortie.beneficiaire
+          : ""),
       fonction: sortie.detenteurFonction || "",
       mandataire: sortie.mandataireNom || "",
       date: sortie.dateRemise || "",
@@ -266,39 +276,56 @@ export async function genererPdfBonSortie(
 
   // ---------------------------------------------------------------- en-tête
   doc.setTextColor(15, 23, 42);
+  // Emblème officiel, comme sur l'Ordre d'entrée : même fichier, même cache.
+  const logoMtefop = await chargerLogoMtefop();
+  if (logoMtefop) {
+    try {
+      doc.addImage(logoMtefop, "PNG", PDF_MARGE, 8.5, 10, 10);
+    } catch {
+      // Image illisible : l'en-tête texte reste valide.
+    }
+  }
+  // Sans logo, le bloc ministère conserve sa position d'origine.
+  const xEnteteGauche = PDF_MARGE + (logoMtefop ? 13 : 0);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(8);
-  doc.text("MINISTÈRE DE LA FONCTION PUBLIQUE", PDF_MARGE, 12);
-  doc.text("DE LA RÉFORME DE L'ADMINISTRATION", PDF_MARGE, 15.8);
-  doc.text("DU TRAVAIL ET DES LOIS SOCIALES", PDF_MARGE, 19.6);
+  doc.text("MINISTÈRE DE LA FONCTION PUBLIQUE", xEnteteGauche, 14);
+  doc.text("DE LA RÉFORME DE L'ADMINISTRATION", xEnteteGauche, 17.8);
+  doc.text("DU TRAVAIL ET DES LOIS SOCIALES", xEnteteGauche, 21.6);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7.5);
-  doc.text("Budget général", PDF_MARGE, 25);
+  doc.text("Budget général", xEnteteGauche, 26.5);
 
+  // Bandeau de service : au-dessus des deux blocs latéraux, sinon les textes
+  // se chevauchent (constaté sur le PDF : le titre recouvrait les lignes du
+  // ministère à gauche et la référence à droite).
+  // Bandeau de service sur SA propre ligne, au-dessus des deux blocs :
+  // superposé à la hauteur du bloc ministère, il semblait se confondre avec
+  // lui alors qu'il traverse toute la largeur utile.
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(8);
+  doc.setFontSize(7.5);
   doc.text(
     "COMPTABILITÉ MATIÈRE — GESTION DU PATRIMOINE MATÉRIEL",
     105,
-    15,
-    { align: "center" }
+    8.5,
+    { align: "center", maxWidth: 180 }
   );
 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7.5);
-  doc.text(`Référence : ${textePdf(bon.reference)}`, 210 - PDF_MARGE, 12, {
+  doc.text(`Référence : ${textePdf(bon.reference)}`, 210 - PDF_MARGE, 14, {
     align: "right",
   });
-  doc.text(`Date : ${dateFr(bon.dateSortie)}`, 210 - PDF_MARGE, 15.8, {
+  doc.text(`Date : ${dateFr(bon.dateSortie)}`, 210 - PDF_MARGE, 17.8, {
     align: "right",
   });
-  doc.text("Instruction générale du 22 juillet 1955", 210 - PDF_MARGE, 19.6, {
+  doc.text("Instruction générale du 22 juillet 1955", 210 - PDF_MARGE, 21.6, {
     align: "right",
   });
 
   doc.setDrawColor(15, 23, 42);
   doc.setLineWidth(0.6);
-  doc.line(PDF_MARGE, 29, 210 - PDF_MARGE, 29);
+  doc.line(PDF_MARGE, 30, 210 - PDF_MARGE, 30);
 
   // ------------------------------------------------------------------ titre
   doc.setFont("helvetica", "bold");
@@ -342,9 +369,32 @@ export async function genererPdfBonSortie(
   // ------------------------------------------------- tableau des matériels
   const avecNomenclature = bon.lignes.some((l) => !!l.nomenclature);
 
-  const head = [["N°", "Désignation du matériel"]];
-  if (avecNomenclature) head.push(["Nomenclature"]);
-  head.push(["Qté", "P. unitaire", "Montant", "État constaté", "N° logistique"]);
+  // UNE seule ligne d'en-tête, dans le MÊME ordre que les cellules du corps :
+  // empiler plusieurs tableaux dans `head` produisait plusieurs lignes de
+  // titre, écrasées en deux colonnes étroites (« Nomenclature » coupée
+  // lettre par lettre, « P. unitaire » / « Qté » empilés).
+  const head = [
+    avecNomenclature
+      ? [
+          "N°",
+          "Désignation du matériel",
+          "Nomenclature",
+          "Qté",
+          "P. unitaire",
+          "Montant",
+          "État constaté",
+          "N° logistique",
+        ]
+      : [
+          "N°",
+          "Désignation du matériel",
+          "Qté",
+          "P. unitaire",
+          "Montant",
+          "État constaté",
+          "N° logistique",
+        ],
+  ];
 
   const body = bon.lignes.map((l) => {
     const ligne = [String(l.numero), l.designation];
@@ -577,7 +627,7 @@ export async function genererExcelBonSortie(
   bon: BonSortieDocument
 ): Promise<void> {
   const wb = new ExcelJS.Workbook();
-  wb.creator = "AssetTrack";
+  wb.creator = "ComptaMatiere";
   wb.created = new Date();
   const ws = wb.addWorksheet("Bon de sortie", {
     pageSetup: { paperSize: 9, orientation: "portrait", fitToPage: true },

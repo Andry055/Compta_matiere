@@ -532,7 +532,7 @@ export function NewEntryPage({ user, onClose, onCreated }: NewEntryPageProps) {
       <style>body{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;font-family:sans-serif}
       img{width:380px;height:380px}p{font-size:16px;font-weight:bold}</style></head>
       <body><img src="data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(data)))}" />
-      <p>${referenceCreee || "Nouvelle entrée"} — AssetTrack</p>
+      <p>${referenceCreee || "Nouvelle entrée"} — ComptaMatiere</p>
       <script>window.onload=()=>window.print()</script></body></html>`);
     win.document.close();
   };
@@ -654,14 +654,13 @@ export function NewEntryPage({ user, onClose, onCreated }: NewEntryPageProps) {
         )}
 
         <article className="ordre-entree-document border border-slate-900 bg-white p-4 text-slate-900 shadow-sm sm:p-8">
-          <header className="grid gap-4 border-b-2 border-slate-900 pb-4 text-center text-xs sm:grid-cols-[1fr_auto_1fr] sm:text-left">
+          <header className="grid gap-4 border-b-2 border-slate-900 pb-4 text-center text-xs sm:grid-cols-2 sm:text-left">
             <div>
               <p className="font-semibold">MINISTÈRE DE LA FONCTION PUBLIQUE</p>
               <p>DE LA RÉFORME DE L'ADMINISTRATION</p>
               <p>DU TRAVAIL ET DES LOIS SOCIALES</p>
               <p className="mt-2">Budget général</p>
             </div>
-            <div className="self-center font-semibold">MODÈLE N°7</div>
             <div className="sm:text-right">
               <p>Référence : {referenceCreee || "À attribuer"}</p>
               <p>Date : {dateEntreeFormatee}</p>

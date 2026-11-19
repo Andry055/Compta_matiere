@@ -9,7 +9,14 @@
  * users-permissions), avec un repli sur le champ `department` (chaîne) pour
  * compatibilité avec les utilisateurs existants non encore migrés.
  */
-const { normaliser } = require('../api/demande/controllers/demande');
+function normaliser(valeur) {
+  return String(valeur || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 /**
  * Trouve les utilisateurs d'un rôle donné rattachés à une direction donnée.
@@ -56,7 +63,7 @@ async function findUtilisateursParRoleEtDirection(app, roleCode, directionId) {
 
   // 2. La relation utilisateur → direction est stockée via la table de liaison
   //    up_users_direction_lnk (pas de colonne direction_document_id sur up_users).
-  let userIds;
+  let userIds = [];
   try {
     userIds = await app.db.connection('up_users_direction_lnk')
       .where({ direction_id: directionIdNumeric })
@@ -65,32 +72,27 @@ async function findUtilisateursParRoleEtDirection(app, roleCode, directionId) {
     app.log.warn(
       `[destinatairesNotifications] Échec de la requête sur up_users_direction_lnk pour direction="${directionId}": ${e.message}`
     );
-    return [];
   }
 
   if (!userIds || userIds.length === 0) {
     app.log.debug(
-      `[destinatairesNotifications] Aucun utilisateur rattaché à la direction "${directionId}" (via up_users_direction_lnk).`
+      `[destinatairesNotifications] Aucun utilisateur rattaché à la direction "${directionId}" via la table de liaison ; tentative de repli.`
     );
-    return [];
   }
 
   // 3. Récupérer les utilisateurs avec leur rôle
-  let users;
-  try {
-    users = await app.documents('plugin::users-permissions.user').findMany({
-      where: { id: { $in: userIds } },
-      populate: ['role'],
-    });
-  } catch (e) {
-    app.log.warn(
-      `[destinatairesNotifications] Échec de la requête utilisateurs rôle="${roleCode}": ${e.message}`
-    );
-    return [];
-  }
-
-  if (!users || users.length === 0) {
-    return [];
+  let users = [];
+  if (userIds && userIds.length > 0) {
+    try {
+      users = await app.documents('plugin::users-permissions.user').findMany({
+        where: { id: { $in: userIds } },
+        populate: ['role'],
+      });
+    } catch (e) {
+      app.log.warn(
+        `[destinatairesNotifications] Échec de la requête utilisateurs rôle="${roleCode}": ${e.message}`
+      );
+    }
   }
 
   const correspondants = [];
@@ -157,12 +159,22 @@ async function findUtilisateursParRoleEtDirection(app, roleCode, directionId) {
   try {
     users = await app.documents('plugin::users-permissions.user').findMany({
       populate: ['role'],
+      limit: -1,
     });
   } catch (e) {
     app.log.warn(
-      `[destinatairesNotifications] Échec de la requête repli department rôle="${roleCode}": ${e.message}`
+      `[destinatairesNotifications] Échec de la requête documents pour le repli direction="${directionId}" : ${e.message}`
     );
-    return [];
+    try {
+      users = await app.db.query('plugin::users-permissions.user').findMany({
+        populate: ['role'],
+      });
+    } catch (fallbackError) {
+      app.log.warn(
+        `[destinatairesNotifications] Échec du repli utilisateurs rôle="${roleCode}" : ${fallbackError.message}`
+      );
+      return [];
+    }
   }
 
   if (!users || users.length === 0) {
@@ -171,14 +183,22 @@ async function findUtilisateursParRoleEtDirection(app, roleCode, directionId) {
 
   const correspondantsDepartment = [];
   for (const u of users) {
-    if (!u || !u.role || !u.department) continue;
+    if (!u || !u.role) continue;
     const code = (u.role.code || u.role.type || '').toString().toLowerCase();
     if (code !== roleCode.toString().toLowerCase()) continue;
 
-    const dept = typeof u.department === 'string' ? u.department.trim() : '';
-    if (!dept) continue;
+    const directionLiee =
+      u.direction && typeof u.direction === 'object'
+        ? String(u.direction.documentId || u.direction.id || '')
+        : String(u.direction || '');
+    if (directionLiee && directionLiee === String(directionId)) {
+      correspondantsDepartment.push(u);
+      continue;
+    }
 
     // Le département a la forme « <DIRECTION> - <SERVICE> » ou juste « <DIRECTION> ».
+    const dept = typeof u.department === 'string' ? u.department.trim() : '';
+    if (!dept) continue;
     const sep = dept.indexOf(' - ');
     const gauche = sep >= 0 ? dept.slice(0, sep).trim() : dept;
     const gaucheNorm = normaliser(gauche);
@@ -205,6 +225,95 @@ async function findUtilisateursParRoleEtDirection(app, roleCode, directionId) {
   return [];
 }
 
+/**
+ * Trouve tous les utilisateurs rattachés à une direction, quel que soit leur
+ * rôle. Utilisé pour notifier la direction destinataire d'un transfert validé.
+ *
+ * @param {object} app - instance Strapi
+ * @param {string|number} directionId - documentId de la direction cible
+ * @returns {Promise<Array<{id, email, username, roleCode}>>}
+ */
+async function findUtilisateursParDirection(app, directionId) {
+  if (!directionId) {
+    app.log.warn(
+      '[destinatairesNotifications] Aucun documentId de direction fourni : aucun destinataire trouvé.'
+    );
+    return [];
+  }
+
+  let direction;
+  try {
+    direction = await app.documents('api::direction.direction').findOne({
+      documentId: directionId,
+      fields: ['id', 'nom_direction', 'abreviation'],
+    });
+  } catch (e) {
+    app.log.warn(
+      `[destinatairesNotifications] Échec de la lecture de la direction "${directionId}" : ${e.message}`
+    );
+    return [];
+  }
+  if (!direction) {
+    app.log.warn(
+      `[destinatairesNotifications] Direction "${directionId}" introuvable : aucun destinataire trouvé.`
+    );
+    return [];
+  }
+
+  let userIds = [];
+  try {
+    userIds = await app.db.connection('up_users_direction_lnk')
+      .where({ direction_id: direction.id })
+      .pluck('user_id');
+  } catch (e) {
+    app.log.warn(
+      `[destinatairesNotifications] Échec de la lecture des utilisateurs de la direction "${directionId}" : ${e.message}`
+    );
+  }
+
+  let users;
+  try {
+    users = await app.documents('plugin::users-permissions.user').findMany({
+      populate: ['role'],
+      limit: -1,
+    });
+  } catch (e) {
+    app.log.warn(
+      `[destinatairesNotifications] Échec de la lecture des utilisateurs pour la direction "${directionId}" : ${e.message}`
+    );
+    return [];
+  }
+
+  const idsLies = new Set((userIds || []).map(Number));
+  const nomsDirection = new Set(
+    [direction.nom_direction, direction.abreviation]
+      .map(normaliser)
+      .filter(Boolean)
+  );
+  return (users || [])
+    .filter((user) => {
+      if (!user || !user.id) return false;
+      if (idsLies.has(Number(user.id))) return true;
+      const directionLiee =
+        user.direction && typeof user.direction === 'object'
+          ? String(user.direction.documentId || user.direction.id || '')
+          : String(user.direction || '');
+      if (directionLiee && directionLiee === String(directionId)) return true;
+      const department = typeof user.department === 'string' ? user.department.trim() : '';
+      const directionDepartment = department.split(' - ')[0].trim();
+      return nomsDirection.has(normaliser(directionDepartment));
+    })
+    .map((user) => ({
+      id: user.id,
+      email: user.email,
+      username: user.username,
+      roleCode: user.role
+        ? (user.role.code || user.role.type || '').toString().toLowerCase()
+        : '',
+    }));
+}
+
 module.exports = {
   findUtilisateursParRoleEtDirection,
+  findUtilisateursParDirection,
 };

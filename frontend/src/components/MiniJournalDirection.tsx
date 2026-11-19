@@ -25,20 +25,23 @@ import {
   List,
   AlertTriangle,
   Eye,
+  Printer,
+  Download,
 } from "lucide-react";
 
 import {
   fetchAllSortiesOrThrow,
+  fetchEntreeParId,
   fetchEntreesDetail,
   fetchTransferts,
   fetchDirections,
+  fetchRemisesDetenteurs,
+  type RemiseDetenteur,
 } from "../lib/api";
 import {
   sortiesPerimetre,
   entreesPerimetre,
   splitDepartement,
-  getStatutEntreeAffiche,
-  statutEntreeBadge,
 } from "../lib/movements";
 import { estRemise } from "../lib/remiseSortie";
 import {
@@ -53,6 +56,12 @@ import {
   retirerMateriauxTransferes,
 } from "../lib/arriveesDirection";
 import { LigneSortie, transfertEnSortie } from "../lib/sortiesDirection";
+import { fetchTaillePageMiniJournal } from "../lib/parametres";
+import {
+  genererExcelTableau,
+  genererPdfTableau,
+  type TableauExport,
+} from "../lib/exportsTableau";
 import {
   MovementDetailModal,
   MouvementDetailTab,
@@ -69,6 +78,25 @@ interface MiniJournalDirectionProps {
 /** Formate un montant entier avec des séparateurs de milliers (espaces). */
 function formaterEntier(n: number): string {
   return Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+}
+
+/** Date lisible (jj/mm/aaaa) pour les fichiers exportés. */
+function formaterDate(valeur?: string | null): string {
+  if (!valeur) return "—";
+  const date = new Date(valeur);
+  return Number.isNaN(date.getTime())
+    ? valeur
+    : date.toLocaleDateString("fr-FR");
+}
+
+/** Nom de fichier sans accents ni espaces. */
+function slug(valeur: string): string {
+  return valeur
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-zA-Z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .toLowerCase();
 }
 
 function formaterMontant(valeur: number | undefined | null): string {
@@ -88,6 +116,38 @@ function montantSortie(s: SortieRecord): number {
   return s.lignes.reduce((acc, l) => acc + Number(l.montant || 0), 0);
 }
 
+/**
+ * Nomenclature(s) d'une ENTRÉE, lue dans ses lignes de la base
+ * (`entree_lignes.nomenclature`). Plusieurs lignes de nomenclatures
+ * différentes sont listées une seule fois, séparées par une virgule.
+ */
+function nomenclatureEntree(e: EntreeRecord): string {
+  const nomenclatures = Array.from(
+    new Set(
+      (e.lignes ?? [])
+        .map((l) => (l.nomenclature || "").trim())
+        .filter(Boolean)
+    )
+  );
+  return nomenclatures.length > 0 ? nomenclatures.join(", ") : "—";
+}
+
+/**
+ * Nomenclature(s) d'une SORTIE : la ligne de sortie ne la stocke pas, elle
+ * vient de la FICHE MATÉRIEL rattachée (`materials.nomenclature`, peuplée
+ * par `/api/sorties`).
+ */
+function nomenclatureSortie(s: SortieRecord): string {
+  const nomenclatures = Array.from(
+    new Set(
+      (s.lignes ?? [])
+        .map((l) => (l.materiel?.nomenclature || "").trim())
+        .filter(Boolean)
+    )
+  );
+  return nomenclatures.length > 0 ? nomenclatures.join(", ") : "—";
+}
+
 /** Quantité totale d'une arrivée (somme des lignes, ou champ quantite). */
 function quantiteEntree(e: EntreeRecord): number {
   if (!e.lignes || e.lignes.length === 0) return e.quantite;
@@ -101,11 +161,124 @@ function montantEntree(e: EntreeRecord): number {
   return e.lignes.reduce((acc, l) => acc + Number(l.montant || 0), 0);
 }
 
+/**
+ * Détenteur / fonction d'une sortie, lus dans la BASE.
+ *
+ * Le circuit « Remise au détenteur » enregistre un détenteur PAR LIGNE de
+ * sortie (table `remise_detenteur_lignes`) : la sortie elle-même ne porte pas
+ * `detenteur_nom` (seul l'ancien circuit de remise le renseignait). On résout
+ * donc la remise du dossier par son documentId (à défaut sa référence), puis
+ * la ligne de remise de la ligne de sortie affichée, sinon la première.
+ * Repli final : les champs de la sortie, puis le détenteur déclaré sur la
+ * demande d'origine (« Nom, fonction »).
+ */
+function detenteurDepuisBase(
+  ligne: LigneSortie,
+  remises: RemiseDetenteur[]
+): { nom?: string; fonction?: string; dateRemise?: string } {
+  const remise = remises.find(
+    (r) =>
+      (!!ligne.documentId && r.sortie?.documentId === ligne.documentId) ||
+      (!!ligne.reference && r.sortie?.reference === ligne.reference)
+  );
+  const premiereLigne = ligne.lignes?.[0];
+  const ligneRemise =
+    (premiereLigne?.documentId
+      ? remise?.lignes?.find(
+          (l) => l.sortie_ligne?.documentId === premiereLigne.documentId
+        )
+      : undefined) ?? remise?.lignes?.[0];
+
+  // Détenteur déclaré à la demande : texte libre « Nom, Fonction ».
+  const declare = (premiereLigne?.detenteur || "").trim();
+  const virgule = declare.indexOf(",");
+  const nomDeclare = virgule >= 0 ? declare.slice(0, virgule).trim() : declare;
+  const fonctionDeclaree =
+    virgule >= 0 ? declare.slice(virgule + 1).trim() : "";
+
+  return {
+    nom:
+      (ligne.detenteurNom || "").trim() ||
+      (ligneRemise?.detenteur_nom || "").trim() ||
+      nomDeclare ||
+      undefined,
+    fonction:
+      (ligne.detenteurFonction || "").trim() ||
+      (ligneRemise?.detenteur_fonction || "").trim() ||
+      fonctionDeclaree ||
+      undefined,
+    dateRemise: ligne.dateRemise || remise?.date_remise || undefined,
+  };
+}
+
+/**
+ * Pagination du mini-journal : la taille de page vient du paramètre système
+ * (5 par défaut), et chaque onglet possède sa propre page courante.
+ */
+function PaginationMiniJournal({
+  page,
+  pages,
+  debut,
+  fin,
+  total,
+  libelle,
+  onChange,
+}: {
+  page: number;
+  pages: number;
+  debut: number;
+  fin: number;
+  total: number;
+  libelle: string;
+  onChange: (page: number) => void;
+}) {
+  if (total === 0) return null;
+  return (
+    <nav className="cm-mini-pager" aria-label={`Pagination ${libelle}`}>
+      <span className="cm-mini-pager-info">
+        Lignes {debut + 1} à {fin} sur {total}
+      </span>
+      <div className="cm-mini-pager-controls">
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => onChange(page - 1)}
+          disabled={page === 1}
+          aria-label={`Page précédente — ${libelle}`}
+        >
+          Précédent
+        </Button>
+        <span className="cm-mini-pager-label">
+          Page <strong>{page}</strong> sur {pages}
+        </span>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => onChange(page + 1)}
+          disabled={page === pages}
+          aria-label={`Page suivante — ${libelle}`}
+        >
+          Suivant
+        </Button>
+      </div>
+    </nav>
+  );
+}
+
 export function MiniJournalDirection({ user }: MiniJournalDirectionProps) {
   const [sorties, setSorties] = useState<LigneSortie[]>([]);
   const [entrees, setEntrees] = useState<EntreeRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Taille de page lue en base (paramètre système), 5 par défaut.
+  const [taillePage, setTaillePage] = useState(5);
+  const [pageArrivees, setPageArrivees] = useState(1);
+  const [pageSorties, setPageSorties] = useState(1);
+  // Onglet actif : détermine le registre exporté en PDF / Excel.
+  const [onglet, setOnglet] = useState<"arrivees" | "sorties">("arrivees");
+  // Détail d'une arrivée : fiche relue dans la BASE (GET /api/entrees/:id).
+  const [selectedEntree, setSelectedEntree] = useState<EntreeRecord | null>(null);
+  const [entreeOpen, setEntreeOpen] = useState(false);
   // Détail d'une ligne du registre : le MÊME écran que la page Sorties (ordre
   // de sortie) ou le détail du transfert quand la ligne en provient.
   const [selected, setSelected] = useState<LigneSortie | null>(null);
@@ -125,16 +298,28 @@ export function MiniJournalDirection({ user }: MiniJournalDirectionProps) {
         // Les deux registres sont lus EN PARALLÈLE depuis la base Strapi :
         // - arrivées de matériel  -> /api/entrees (module « Arrivée Matériel »)
         // - sorties remises       -> /api/sorties (remises au dépositaire)
-        const [sortiesChargees, resultatEntrees, transfertsCharges, directions] =
-          await Promise.all([
-            fetchAllSortiesOrThrow().catch(() => null),
-            fetchEntreesDetail(),
-            fetchTransferts().catch(() => []),
-            // Référentiel des directions : permet de rapprocher l'abréviation du
-            // département (« DRH - … ») du nom porté par les transferts
-            // (« Direction des Ressources Humaines »).
-            fetchDirections().catch(() => []),
-          ]);
+        const [
+          sortiesChargees,
+          resultatEntrees,
+          transfertsCharges,
+          directions,
+          taillePageMini,
+          remisesChargees,
+        ] = await Promise.all([
+          fetchAllSortiesOrThrow().catch(() => null),
+          fetchEntreesDetail(),
+          fetchTransferts().catch(() => []),
+          // Référentiel des directions : permet de rapprocher l'abréviation du
+          // département (« DRH - … ») du nom porté par les transferts
+          // (« Direction des Ressources Humaines »).
+          fetchDirections().catch(() => []),
+          // Pagination : valeur persistée en base (5 par défaut).
+          fetchTaillePageMiniJournal(),
+          // Détenteurs réellement enregistrés en base, par ligne de sortie
+          // (module « Remise au détenteur »). Lecture seule ; un rôle sans
+          // cette permission retombe sur les champs de la sortie/demande.
+          fetchRemisesDetenteurs().catch(() => null),
+        ]);
         if (annule) return;
 
         const perimetre = {
@@ -147,7 +332,20 @@ export function MiniJournalDirection({ user }: MiniJournalDirectionProps) {
           ? sortiesPerimetre(sortiesChargees, perimetre)
           : null;
         const sortiesBase = sortiesDirection
-          ? sortiesDirection.filter(estRemise)
+          ? sortiesDirection.filter(estRemise).map((s) => {
+              // Détenteur/fonction/date de remise lus en base : remise au
+              // détenteur, sinon champs de la sortie puis de la demande.
+              const detenteur = detenteurDepuisBase(
+                s,
+                remisesChargees || []
+              );
+              return {
+                ...s,
+                detenteurNom: detenteur.nom,
+                detenteurFonction: detenteur.fonction,
+                dateRemise: detenteur.dateRemise,
+              };
+            })
           : null;
         const entreesBase = resultatEntrees.ok
           ? entreesPerimetre(resultatEntrees.entrees, perimetre)
@@ -159,6 +357,10 @@ export function MiniJournalDirection({ user }: MiniJournalDirectionProps) {
           department: user.department || "",
           directions: directions || [],
         };
+        // Onglet « Entrants » : pour l'administration et les rôles habilités,
+        // il reflète UNIQUEMENT la table « Arrivée Matériel » (/api/entrees),
+        // toutes directions confondues. Les arrivées reconstituées depuis les
+        // demandes/transferts restent réservées au périmètre du demandeur.
         const demandesValidees: EntreeRecord[] =
           user.role === "demandeur"
             ? arriveesParDemande(sortiesDirection || [], contexteArrivees)
@@ -175,10 +377,10 @@ export function MiniJournalDirection({ user }: MiniJournalDirectionProps) {
         const transfertsValides = (transfertsCharges || []).filter(
           (t) => getStatutTransfertAffiche(t) === "Validée"
         );
-        const transfertsArrivees: EntreeRecord[] = arriveesParTransfert(
-          transfertsValides,
-          contexteArrivees
-        );
+        const transfertsArrivees: EntreeRecord[] =
+          user.role === "demandeur"
+            ? arriveesParTransfert(transfertsValides, contexteArrivees)
+            : [];
         // Même composition que la page Sorties : la ligne garde le transfert
         // d'origine pour ouvrir son détail propre (signatures, PDF).
         const transfertsSorties: LigneSortie[] = transfertsValides
@@ -222,6 +424,9 @@ export function MiniJournalDirection({ user }: MiniJournalDirectionProps) {
 
         setSorties(sortiesPerimetreRemises ?? []);
         setEntrees(entreesPerimetreDirection ?? []);
+        setTaillePage(taillePageMini);
+        setPageArrivees(1);
+        setPageSorties(1);
 
         // Une seule source indisponible : on affiche l'autre et on prévient.
         if (sortiesPerimetreRemises === null || entreesPerimetreDirection === null) {
@@ -274,6 +479,182 @@ export function MiniJournalDirection({ user }: MiniJournalDirectionProps) {
   const totalArrivees = entrees.reduce((acc, e) => acc + montantEntree(e), 0);
   const canExport = user.role !== "demandeur";
 
+  // Découpage en pages (taille issue du paramètre système) : les totaux et
+  // légendes restent calculés sur l'ensemble du registre, jamais sur la page.
+  const pagesArrivees = Math.max(1, Math.ceil(entrees.length / taillePage));
+  const pageArriveesCourante = Math.min(pageArrivees, pagesArrivees);
+  const debutArrivees = (pageArriveesCourante - 1) * taillePage;
+  const lignesArrivees = entrees.slice(
+    debutArrivees,
+    debutArrivees + taillePage
+  );
+
+  const pagesSorties = Math.max(1, Math.ceil(sorties.length / taillePage));
+  const pageSortiesCourante = Math.min(pageSorties, pagesSorties);
+  const debutSorties = (pageSortiesCourante - 1) * taillePage;
+  const lignesSorties = sorties.slice(debutSorties, debutSorties + taillePage);
+
+  /**
+   * Tableau exportable d'un onglet, construit à partir des lignes chargées
+   * depuis la base (entrées, transferts, sorties remises). L'export couvre
+   * tout le registre de la direction, pas seulement la page affichée.
+   */
+  const construireTableau = (cible: "arrivees" | "sorties"): TableauExport => {
+    const edition = new Date().toLocaleDateString("fr-FR");
+    const direction = directionUtilisateur || "Direction";
+    const nomFichier = `mini-journal-${slug(direction)}-${cible}`;
+
+    if (cible === "arrivees") {
+      return {
+        titre: `Mini-journal — ${direction} — Arrivées de matériel`,
+        sousTitre: `${entrees.length} arrivée(s) — total : ${formaterMontant(
+          totalArrivees
+        )} — édité le ${edition}`,
+        colonnes: [
+          "Référence",
+          "Date entrée",
+          "Fournisseur",
+          "Demandeur",
+          "Direction",
+          "Matériel",
+          "Nomenclature",
+          "Quantité",
+          "Montant",
+        ],
+        lignes: entrees.map((e) => {
+          const montant = montantEntree(e);
+          return [
+            e.reference,
+            formaterDate(e.dateEntree),
+            e.fournisseur || "—",
+            e.demandeur || "—",
+            e.direction || "—",
+            e.lignes && e.lignes.length > 0
+              ? e.lignes
+                  .map(
+                    (ligne) =>
+                      `${ligne.designation} (${ligne.quantite} ${
+                        ligne.unite || "unité"
+                      })`
+                  )
+                  .join(", ")
+              : e.materiel,
+            nomenclatureEntree(e),
+            quantiteEntree(e),
+            montant > 0 ? formaterMontant(montant) : "—",
+          ];
+        }),
+        nomFichier,
+      };
+    }
+
+    if (isDemandeur) {
+      return {
+        titre: `Mini-journal — ${direction} — Transferts sortants`,
+        sousTitre: `${sorties.length} transfert(s) validé(s) — édité le ${edition}`,
+        colonnes: [
+          "Référence",
+          "Date transfert",
+          "Direction d'origine",
+          "Direction destinataire",
+          "Matériel",
+          "Quantité",
+          "Statut",
+        ],
+        lignes: sorties.map((s) => [
+          s.reference,
+          formaterDate(s.dateSortie),
+          s.direction || "—",
+          s.beneficiaire || "—",
+          s.materiel,
+          quantiteSortie(s),
+          s.statut,
+        ]),
+        nomFichier,
+      };
+    }
+
+    return {
+      titre: `Mini-journal — ${direction} — Sorties remises`,
+      sousTitre: `${sorties.length} sortie(s) — total : ${formaterMontant(
+        totalSorties
+      )} — édité le ${edition}`,
+      colonnes: [
+        "Référence",
+        "Date sortie",
+        "Date remise",
+        "Direction",
+        "Détenteur",
+        "Fonction",
+        "Matériel",
+        "Nomenclature",
+        "Quantité",
+        "État",
+        "Valeur unitaire",
+        "Montant",
+      ],
+      lignes: sorties.map((s) => {
+        const premiereLigne = s.lignes?.[0];
+        return [
+          s.reference,
+          formaterDate(s.dateSortie),
+          formaterDate(s.dateRemise),
+          s.direction || "—",
+          s.detenteurNom || "—",
+          s.detenteurFonction || "—",
+          `${premiereLigne?.designation || s.materiel}${
+            s.lignes && s.lignes.length > 1 ? ` (+${s.lignes.length - 1})` : ""
+          }`,
+          nomenclatureSortie(s),
+          quantiteSortie(s),
+          premiereLigne?.etat || "—",
+          premiereLigne?.valeurUnitaire != null
+            ? formaterMontant(premiereLigne.valeurUnitaire)
+            : "—",
+          montantSortie(s) > 0 ? formaterMontant(montantSortie(s)) : "—",
+        ];
+      }),
+      nomFichier,
+    };
+  };
+
+  const exporterPdf = () => {
+    try {
+      genererPdfTableau(construireTableau(onglet));
+    } catch (erreur) {
+      console.error("Erreur lors de l'export PDF du mini-journal", erreur);
+      toast.error("Impossible de générer le PDF du mini-journal.");
+    }
+  };
+
+  const exporterExcel = () => {
+    genererExcelTableau(construireTableau(onglet)).catch((erreur) => {
+      console.error("Erreur lors de l'export Excel du mini-journal", erreur);
+      toast.error("Impossible de générer le fichier Excel du mini-journal.");
+    });
+  };
+
+  const registreCourant = onglet === "arrivees" ? entrees : sorties;
+
+  /**
+   * Ouvre la fiche d'une arrivée en la RELISANT en base (documentId de
+   * l'entrée) : le détail affiché est celui du serveur, jamais une copie
+   * locale. Les arrivées reconstituées (transfert / demande validée) n'ont
+   * pas d'entrée en base : la fiche déjà chargée est conservée, et le modal
+   * relit sa source d'origine (rafraichirArrivee).
+   */
+  const openEntreeDetail = async (entree: EntreeRecord) => {
+    setSelectedEntree(entree);
+    setEntreeOpen(true);
+    if (entree.origine) return;
+    try {
+      const fraiche = await fetchEntreeParId(entree.id);
+      setSelectedEntree(fraiche);
+    } catch {
+      // Repli silencieux : la ligne déjà chargée reste affichée.
+    }
+  };
+
   /** Ouvre le détail de la ligne : transfert ou ordre de sortie. */
   const openDetail = (ligne: LigneSortie, tab: MouvementDetailTab = "details") => {
     if (ligne.transfert) {
@@ -288,19 +669,48 @@ export function MiniJournalDirection({ user }: MiniJournalDirectionProps) {
 
   return (
     <Card className="w-full">
-      <CardHeader>
-        <CardTitle>
-          <BookOpen className="mr-2 h-4 w-4" />
-          Mini-journal — {directionUtilisateur}
-        </CardTitle>
-        <CardDescription>
-          {isDemandeur
-            ? "Registre des arrivées de matériel et des transferts validés de votre direction"
-            : "Registre des arrivées de matériel et des sorties remises de votre direction"}
-        </CardDescription>
+      <CardHeader className="flex flex-row items-start justify-between gap-3 sm:gap-4">
+        <div className="min-w-0">
+          <CardTitle>
+            <BookOpen className="mr-2 h-4 w-4" />
+            Mini-journal — {directionUtilisateur}
+          </CardTitle>
+          <CardDescription>
+            {isDemandeur
+              ? "Registre des arrivées de matériel et des transferts validés de votre direction"
+              : "Registre des arrivées de matériel et des sorties remises de votre direction"}
+          </CardDescription>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={exporterPdf}
+            disabled={registreCourant.length === 0}
+            title="Télécharger le registre affiché en PDF"
+          >
+            <Printer className="mr-1 h-3.5 w-3.5" />
+            PDF
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={exporterExcel}
+            disabled={registreCourant.length === 0}
+            title="Télécharger le registre affiché en Excel (.xlsx)"
+          >
+            <Download className="mr-1 h-3.5 w-3.5" />
+            Excel
+          </Button>
+        </div>
       </CardHeader>
       <CardContent>
-        <Tabs defaultValue="arrivees">
+        <Tabs
+          value={onglet}
+          onValueChange={(valeur) =>
+            setOnglet(valeur === "sorties" ? "sorties" : "arrivees")
+          }
+        >
           <TabsList>
             <TabsTrigger value="arrivees">
               Entrants ({entrees.length})
@@ -319,6 +729,7 @@ export function MiniJournalDirection({ user }: MiniJournalDirectionProps) {
                 Aucune arrivée de matériel enregistrée pour votre direction.
               </p>
             ) : (
+              <>
               <div className="overflow-x-auto">
                 <Table>
                   <TableCaption>
@@ -330,21 +741,25 @@ export function MiniJournalDirection({ user }: MiniJournalDirectionProps) {
                       <TableHead>Référence</TableHead>
                       <TableHead>Date entrée</TableHead>
                       <TableHead>Fournisseur</TableHead>
+                      <TableHead>Demandeur</TableHead>
+                      <TableHead>Direction</TableHead>
                       <TableHead>Matériel</TableHead>
+                      <TableHead>Nomenclature</TableHead>
                       <TableHead className="text-right">Qté</TableHead>
                       <TableHead className="text-right">Montant</TableHead>
-                      <TableHead>Statut</TableHead>
+                      <TableHead className="w-12" />
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {entrees.map((e) => {
-                      const statut = getStatutEntreeAffiche(e);
+                    {lignesArrivees.map((e) => {
                       const montant = montantEntree(e);
                       return (
                         <TableRow key={e.id}>
                           <TableCell>{e.reference}</TableCell>
                           <TableCell>{e.dateEntree}</TableCell>
                           <TableCell>{e.fournisseur || "—"}</TableCell>
+                          <TableCell>{e.demandeur || "—"}</TableCell>
+                          <TableCell>{e.direction || "—"}</TableCell>
                           <TableCell>
                             {e.lignes && e.lignes.length > 0 ? (
                               <ul className="space-y-1">
@@ -367,6 +782,7 @@ export function MiniJournalDirection({ user }: MiniJournalDirectionProps) {
                               e.materiel
                             )}
                           </TableCell>
+                          <TableCell>{nomenclatureEntree(e)}</TableCell>
                           <TableCell className="text-right">
                             {quantiteEntree(e)}
                           </TableCell>
@@ -374,9 +790,14 @@ export function MiniJournalDirection({ user }: MiniJournalDirectionProps) {
                             {montant > 0 ? formaterMontant(montant) : "—"}
                           </TableCell>
                           <TableCell>
-                            <Badge className={statutEntreeBadge(statut)}>
-                              {statut}
-                            </Badge>
+                            <button
+                              title="Voir détails"
+                              aria-label={`Détails de l'arrivée ${e.reference}`}
+                              onClick={() => void openEntreeDetail(e)}
+                              className="p-1.5 rounded text-primary hover:bg-primary/10 transition-colors"
+                            >
+                              <Eye className="h-4 w-4" />
+                            </button>
                           </TableCell>
                         </TableRow>
                       );
@@ -385,17 +806,28 @@ export function MiniJournalDirection({ user }: MiniJournalDirectionProps) {
                   <TableFooter>
                     <TableRow>
                       <TableCell
-                        colSpan={5}
+                        colSpan={7}
                         className="font-medium text-right"
                       >
                         Total général : {formaterMontant(totalArrivees)}
                       </TableCell>
                       <TableCell />
                       <TableCell />
+                      <TableCell />
                     </TableRow>
                   </TableFooter>
                 </Table>
               </div>
+              <PaginationMiniJournal
+                page={pageArriveesCourante}
+                pages={pagesArrivees}
+                debut={debutArrivees}
+                fin={debutArrivees + lignesArrivees.length}
+                total={entrees.length}
+                libelle="des arrivées"
+                onChange={setPageArrivees}
+              />
+              </>
             )}
           </TabsContent>
 
@@ -407,6 +839,7 @@ export function MiniJournalDirection({ user }: MiniJournalDirectionProps) {
                   Aucun transfert validé ne part de votre direction.
                 </p>
               ) : (
+                <>
                 <div className="overflow-x-auto">
                   <Table>
                     <TableCaption>
@@ -427,7 +860,7 @@ export function MiniJournalDirection({ user }: MiniJournalDirectionProps) {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {sorties.map((s) => (
+                      {lignesSorties.map((s) => (
                         <TableRow key={s.documentId || s.id}>
                           <TableCell>{s.reference}</TableCell>
                           <TableCell>{s.dateSortie}</TableCell>
@@ -456,12 +889,23 @@ export function MiniJournalDirection({ user }: MiniJournalDirectionProps) {
                     </TableBody>
                   </Table>
                 </div>
+                <PaginationMiniJournal
+                  page={pageSortiesCourante}
+                  pages={pagesSorties}
+                  debut={debutSorties}
+                  fin={debutSorties + lignesSorties.length}
+                  total={sorties.length}
+                  libelle="des sorties"
+                  onChange={setPageSorties}
+                />
+                </>
               )
             ) : sorties.length === 0 ? (
               <p className="p-8 text-center text-sm text-muted-foreground">
                 Aucun matériel remis pour votre direction pour le moment.
               </p>
             ) : (
+              <>
               <div className="overflow-x-auto">
                 <Table>
                   <TableCaption>
@@ -473,25 +917,27 @@ export function MiniJournalDirection({ user }: MiniJournalDirectionProps) {
                       <TableHead>Référence</TableHead>
                       <TableHead>Date sortie</TableHead>
                       <TableHead>Date remise</TableHead>
+                      <TableHead>Direction</TableHead>
                       <TableHead>Détenteur</TableHead>
                       <TableHead>Fonction</TableHead>
                       <TableHead>Matériel</TableHead>
+                      <TableHead>Nomenclature</TableHead>
                       <TableHead className="text-right">Qté</TableHead>
                       <TableHead>État</TableHead>
                       <TableHead className="text-right">Valeur un.</TableHead>
                       <TableHead className="text-right">Montant</TableHead>
-                      <TableHead>N° logistique</TableHead>
                       <TableHead className="w-12" />
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {sorties.map((s) => {
+                    {lignesSorties.map((s) => {
                       const premiereLigne = s.lignes?.[0];
                       return (
                         <TableRow key={s.documentId || s.id}>
                           <TableCell>{s.reference}</TableCell>
                           <TableCell>{s.dateSortie}</TableCell>
                           <TableCell>{s.dateRemise || "—"}</TableCell>
+                          <TableCell>{s.direction || "—"}</TableCell>
                           <TableCell>{s.detenteurNom || "—"}</TableCell>
                           <TableCell>{s.detenteurFonction || "—"}</TableCell>
                           <TableCell>
@@ -500,6 +946,7 @@ export function MiniJournalDirection({ user }: MiniJournalDirectionProps) {
                               ? ` (+${s.lignes.length - 1})`
                               : ""}
                           </TableCell>
+                          <TableCell>{nomenclatureSortie(s)}</TableCell>
                           <TableCell className="text-right">
                             {quantiteSortie(s)}
                           </TableCell>
@@ -517,9 +964,6 @@ export function MiniJournalDirection({ user }: MiniJournalDirectionProps) {
                             {montantSortie(s) > 0
                               ? formaterMontant(montantSortie(s))
                               : "—"}
-                          </TableCell>
-                          <TableCell>
-                            {premiereLigne?.numeroLogistique || "—"}
                           </TableCell>
                           <TableCell>
                             <button
@@ -545,10 +989,21 @@ export function MiniJournalDirection({ user }: MiniJournalDirectionProps) {
                       <TableCell />
                       <TableCell />
                       <TableCell />
+                      <TableCell />
                     </TableRow>
                   </TableFooter>
                 </Table>
               </div>
+              <PaginationMiniJournal
+                page={pageSortiesCourante}
+                pages={pagesSorties}
+                debut={debutSorties}
+                fin={debutSorties + lignesSorties.length}
+                total={sorties.length}
+                libelle="des sorties"
+                onChange={setPageSorties}
+              />
+              </>
             )}
           </TabsContent>
         </Tabs>
@@ -560,6 +1015,26 @@ export function MiniJournalDirection({ user }: MiniJournalDirectionProps) {
         transfert={selectedTransfert}
         user={user}
         onClose={() => setTransfertOpen(false)}
+      />
+
+      {/* Détail d'une arrivée : fiche relue dans la base. Le rôle connecté et
+          le rafraîchissement serveur branchent le circuit des 3 signatures. */}
+      <MovementDetailModal
+        open={entreeOpen}
+        type="entree"
+        entree={selectedEntree}
+        initialTab="details"
+        canExport={canExport}
+        user={user}
+        onChanged={() => {
+          if (!selectedEntree || selectedEntree.origine) return;
+          void fetchEntreeParId(selectedEntree.id)
+            .then((fraiche) => setSelectedEntree(fraiche))
+            .catch(() => {
+              // Repli silencieux : la fiche déjà affichée reste valable.
+            });
+        }}
+        onClose={() => setEntreeOpen(false)}
       />
 
       {/* Détail d'un ordre de sortie (même écran que la page Sorties) */}

@@ -81,7 +81,7 @@ export function notificationsPourRole(
           reference: e.reference,
           type: "reception_confirmee",
           title: "Entrée contrôlée — signature logistique attendue",
-          body: `L'entrée ${e.reference} (BL ${bl}) a été certifiée par le magasinier. Votre signature (chef de service 2) est attendue.${direction}`,
+          body: `L'entrée ${e.reference} (BL ${bl}) a été certifiée par le magasinier. Votre signature (Chef logistique) est attendue.${direction}`,
           date: e.signatures?.chefService1 || e.dateEntree,
         });
       }

@@ -112,4 +112,16 @@ describe("SimpleSidebar — badge « Distribution » du chef logistique", () => 
     expect(screen.queryByText("12")).toBeNull(); // compteur réservé au magasinier
     expect(screen.queryByText("Autorisation sorties")).toBeNull();
   });
+
+  it("admin : les pages Entrées, Sorties, Demandes et Distribution sont absentes du menu", async () => {
+    rendre("admin");
+    await aplatir();
+
+    expect(screen.queryByText("Entrées")).toBeNull();
+    expect(screen.queryByText("Sorties")).toBeNull();
+    expect(screen.queryByText("Demandes")).toBeNull();
+    expect(screen.queryByText("Distribution")).toBeNull();
+    // Les autres rubriques restent disponibles pour la consultation.
+    expect(screen.getByText("Arrivée Matériel")).toBeTruthy();
+  });
 });

@@ -34,7 +34,6 @@ function entree(
         pieceJustificative: "",
         observation: "",
         etat: "neuf",
-        conforme: true,
       },
     ],
     admin: { ...ENTREE_ADMIN_VIDE, bonLivraison: "BL-2026-0042" },
@@ -70,10 +69,13 @@ describe("Liste « À traiter » — choix de la pièce à contrôler", () => {
 
     const lignes = lignesTable();
     expect(lignes).toHaveLength(1);
-    expect(lignes[0][0]).toBe("ENT-2026-004");
-    expect(lignes[0][2]).toBe("Rakoto & Fils");
-    expect(lignes[0][3]).toBe("BL-2026-0042");
-    expect(lignes[0][4]).toBe("1"); // nb de lignes
+    // Colonnes : Nomenclature, Date, Désignation, Fournisseur, BL, Numéro,
+    // Statut, action.
+    expect(lignes[0][2]).toBe("Clavier AZERTY");
+    expect(lignes[0][3]).toBe("Rakoto & Fils");
+    expect(lignes[0][4]).toBe("BL-2026-0042");
+    expect(lignes[0][5]).toBe("ENT-2026-004");
+    expect(lignes[0][6]).toBe("En attente");
   });
 
   it("déclenche l'ouverture de la pièce cliquée", () => {
@@ -113,7 +115,7 @@ describe("Liste « À traiter » — choix de la pièce à contrôler", () => {
       />,
     );
 
-    expect(lignesTable().map((l) => l[0])).toEqual([
+    expect(lignesTable().map((l) => l[5])).toEqual([
       "ENT-AVEC-BL",
       "ENT-SANS-BL",
     ]);
@@ -147,7 +149,7 @@ describe("Liste « À traiter » — choix de la pièce à contrôler", () => {
         onOuvrir={() => {}}
       />,
     );
-    expect(lignesTable().map((l) => l[0])).toEqual([
+    expect(lignesTable().map((l) => l[5])).toEqual([
       "ENT-2026-004",
       "ENT-2026-009",
     ]);

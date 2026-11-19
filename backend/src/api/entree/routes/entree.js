@@ -47,6 +47,13 @@ module.exports = {
       path: '/entrees/:documentId/sign',
       handler: 'entree.sign',
     },
+    // Pièce reçue sans aucun article : le magasinier saisit les lignes
+    // livrées, puis effectue son contrôle physique dessus.
+    {
+      method: 'POST',
+      path: '/entrees/:documentId/lignes',
+      handler: 'entree.ajouterLignes',
+    },
     {
       method: 'POST',
       path: '/entrees/:documentId/reject',

@@ -33,6 +33,8 @@ export interface ParametresSysteme {
   companyEmail: string;
   supportEmail: string;
   maxUsers: number;
+  // Affichage
+  miniJournalPageSize: number;
 }
 
 export type CleParametres = keyof ParametresSysteme;
@@ -54,10 +56,11 @@ export const PARAMETRES_PAR_DEFAUT: ParametresSysteme = {
   language: "fr",
   dateFormat: "dd/mm/yyyy",
   timezone: "Europe/Paris",
-  companyName: "AssetTrack",
+  companyName: "ComptaMatiere",
   companyEmail: "admin@company.com",
   supportEmail: "support@company.com",
   maxUsers: 100,
+  miniJournalPageSize: 5,
 };
 
 /** Clé du formulaire → nom du champ côté API (snake_case). */
@@ -81,6 +84,7 @@ const CHAMP_API: Record<CleParametres, string> = {
   companyEmail: "company_email",
   supportEmail: "support_email",
   maxUsers: "max_users",
+  miniJournalPageSize: "mini_journal_page_size",
 };
 
 type ReponseApi = Record<string, unknown>;
@@ -111,6 +115,23 @@ function mapperVersApi(patch: Partial<ParametresSysteme>): ReponseApi {
     if (champ && valeur !== undefined) data[champ] = valeur;
   }
   return data;
+}
+
+/**
+ * Taille de page du mini-journal, bornée à [1 ; 50].
+ * Source de vérité : paramètre système persisté en base, repli sur 5.
+ */
+export async function fetchTaillePageMiniJournal(): Promise<number> {
+  try {
+    const parametres = await fetchParametres();
+    const taille = Number(parametres.miniJournalPageSize);
+    if (Number.isFinite(taille)) {
+      return Math.min(50, Math.max(1, Math.trunc(taille)));
+    }
+  } catch {
+    // Serveur injoignable : la pagination reste utilisable (5 par défaut).
+  }
+  return PARAMETRES_PAR_DEFAUT.miniJournalPageSize;
 }
 
 /** Lit les paramètres en base. Lève si l'API est injoignable. */

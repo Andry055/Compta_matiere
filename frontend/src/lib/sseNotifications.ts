@@ -154,6 +154,7 @@ export function connectSSE(userId: number, jwt: string): void {
     'preparation_terminee',
     'preparation_rejetee',
     'ordre_a_autoriser',
+    'transfert_valide',
   ];
 
   for (const type of eventTypes) {

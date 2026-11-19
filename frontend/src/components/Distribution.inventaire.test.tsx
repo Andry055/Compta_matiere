@@ -110,7 +110,7 @@ describe("Distribution — inventaire relié à la base", () => {
     expect(screen.queryByText("Imprimante Canon")).toBeNull();
     const compteur = screen.getByText(/matériau\(s\) affiché\(s\)/i);
     expect(compteur.textContent).toContain("1 matériau(s) affiché(s)");
-    expect(compteur.textContent).toContain("sur 3 en stock");
+    expect(compteur.textContent).toContain("sur 3 au total");
   });
 
   it("affiche la nomenclature et le statut réels de la fiche matériel", async () => {
@@ -130,7 +130,7 @@ describe("Distribution — inventaire relié à la base", () => {
       { target: { value: "introuvable" } },
     );
     expect(
-      screen.getByText("Aucun matériau ne correspond aux filtres"),
+      screen.getByText("Aucun matériel ne correspond à votre recherche."),
     ).toBeTruthy();
 
     fireEvent.click(

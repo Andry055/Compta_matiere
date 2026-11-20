@@ -39,13 +39,17 @@ export function idLigneTransfert(t: TransfertRecord): string {
  * signatures ne sont pas complètes, « Validée » ensuite).
  */
 export function transfertEnSortie(t: TransfertRecord): LigneSortie {
+  const quantite = Number(t.quantite) || 0;
+  const valeurUnitaire = Number(t.valeurUnitaire) || 0;
+  const montant = Math.round(quantite * valeurUnitaire * 100) / 100;
+
   return {
     id: idLigneTransfert(t),
     reference: t.reference,
     dateSortie: t.date,
     materiel: t.materiel,
     categorie: "Transfert",
-    quantite: t.quantite,
+    quantite,
     serviceDemandeur: t.serviceSource,
     direction: t.direction,
     beneficiaire: directionDestinataireDe(t),
@@ -54,6 +58,23 @@ export function transfertEnSortie(t: TransfertRecord): LigneSortie {
     justificatif: "",
     documents: [],
     dansMonPerimetre: true,
+    // Ligne matérielle synthétique : nomenclature et montant viennent des
+    // valeurs du transfert, elles-mêmes reliées à la base. Les tableaux
+    // (mini-journal, sorties) réutilisent ainsi les mêmes helpers que pour
+    // une sortie de stock.
+    lignes: [
+      {
+        documentId: `transfert-ligne-${t.id}`,
+        designation: t.materiel,
+        quantite,
+        valeurUnitaire,
+        montant,
+        materiel: {
+          designation: t.materiel,
+          nomenclature: t.nomenclature || null,
+        },
+      },
+    ],
     transfert: t,
   };
 }

@@ -1693,6 +1693,7 @@ export interface ApiTransfertTransfert extends Struct.CollectionTypeSchema {
     materiel: Schema.Attribute.String;
     materiel_reference: Schema.Attribute.String;
     motif: Schema.Attribute.String;
+    nomenclature: Schema.Attribute.String;
     observation: Schema.Attribute.Text;
     publishedAt: Schema.Attribute.DateTime;
     qr_token: Schema.Attribute.String & Schema.Attribute.Unique;
@@ -1713,6 +1714,7 @@ export interface ApiTransfertTransfert extends Struct.CollectionTypeSchema {
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
       Schema.Attribute.Private;
+    valeur_unitaire: Schema.Attribute.Decimal;
   };
 }
 

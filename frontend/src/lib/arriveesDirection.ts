@@ -185,13 +185,16 @@ export function arriveesParTransfert(
  */
 export function arriveeDepuisTransfert(t: TransfertRecord): EntreeRecord {
   const v = t.validations || {};
+  const quantite = Number(t.quantite) || 0;
+  const valeurUnitaire = Number(t.valeurUnitaire) || 0;
+  const montant = Math.round(quantite * valeurUnitaire * 100) / 100;
   return {
     id: `trf-entree-${t.id}`,
     reference: t.reference,
     dateEntree: v.logistique?.date || v.depositaire?.date || t.date,
     materiel: t.materiel,
     categorie: "Transfert",
-    quantite: t.quantite,
+    quantite,
     fournisseur: "Transfert entrant",
     numeroFacture: "",
     direction: directionDestinataireDe(t),
@@ -201,6 +204,31 @@ export function arriveeDepuisTransfert(t: TransfertRecord): EntreeRecord {
     // Créateur du transfert : colonne « Demandeur » du mini-journal.
     demandeur: t.createur,
     documents: [],
+    // Nomenclature et montant du matériel transféré, lus sur le transfert
+    // (valeurs reliées à la fiche matériel en base) : le mini-journal affiche
+    // ainsi les mêmes colonnes que pour une entrée de stock.
+    total: montant,
+    lignes:
+      quantite > 0
+        ? [
+            {
+              numeroOrdre: 1,
+              reference:
+                t.materielReference && t.materielReference !== "—"
+                  ? t.materielReference
+                  : undefined,
+              designation: t.materiel,
+              espece: "Transfert",
+              unite: "unité",
+              quantite,
+              prixUnitaire: valeurUnitaire,
+              montant,
+              nomenclature: t.nomenclature || "",
+              pieceJustificative: t.reference,
+              observation: t.observation || "",
+            },
+          ]
+        : [],
     origine: { type: "transfert", id: String(t.id) },
     signatures: {
       depositaire: v.depositaire?.date,

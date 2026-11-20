@@ -43,6 +43,8 @@ const {
 const TRANSFERT_UID = 'api::transfert.transfert';
 const MOUVEMENT_UID = 'api::mouvement.mouvement';
 const DIRECTION_UID = 'api::direction.direction';
+const ENTREE_LIGNE_UID = 'api::entree-ligne.entree-ligne';
+const MATERIAL_UID = 'api::material.material';
 
 
 const SIGNATURE_ROLES = {
@@ -106,6 +108,69 @@ function signaturesPosees(transfert, circuit) {
 /** Token unique pour le QR Code du transfert (aucune donnée sensible). */
 function genererQrToken() {
   return `TRF-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`.toUpperCase();
+}
+
+function nombrePositif(valeur) {
+  const nombre = Number(valeur);
+  return Number.isFinite(nombre) && nombre > 0 ? nombre : 0;
+}
+
+/**
+ * Nomenclature et valeur unitaire du matériel transféré, RELIÉES À LA BASE.
+ *
+ * Le formulaire les envoie quand il les connaît (ligne de stock) ; sinon le
+ * serveur les retrouve depuis la ligne d'entrée du matériel (référence, puis
+ * désignation) ou, à défaut, depuis sa fiche matériel. Ces valeurs sont
+ * persistées sur le transfert : le mini-journal peut donc afficher la
+ * nomenclature et calculer le montant sans dépendre du navigateur.
+ */
+async function resoudreValeursMateriel(app, body) {
+  let nomenclature = String(body.nomenclature || '').trim();
+  let valeurUnitaire = nombrePositif(body.valeur_unitaire);
+  if (nomenclature && valeurUnitaire) return { nomenclature, valeurUnitaire };
+
+  const reference = String(body.materiel_reference || '').trim();
+  const designation = String(body.materiel || '').trim();
+
+  let ligne = null;
+  if (reference) {
+    const lignes = await app.db.query(ENTREE_LIGNE_UID).findMany({
+      filters: { reference: { $eqi: reference } },
+      populate: ['materiel'],
+      orderBy: { id: 'desc' },
+      limit: 1,
+    });
+    ligne = lignes[0] || null;
+  }
+  if (!ligne && designation) {
+    const lignes = await app.db.query(ENTREE_LIGNE_UID).findMany({
+      filters: { designation: { $eqi: designation } },
+      populate: ['materiel'],
+      orderBy: { id: 'desc' },
+      limit: 1,
+    });
+    ligne = lignes[0] || null;
+  }
+
+  let fiche = (ligne && ligne.materiel) || null;
+  if (!fiche && designation) {
+    const fiches = await app.db.query(MATERIAL_UID).findMany({
+      filters: { designation: { $eqi: designation } },
+      orderBy: { id: 'desc' },
+      limit: 1,
+    });
+    fiche = fiches[0] || null;
+  }
+
+  return {
+    nomenclature:
+      nomenclature ||
+      String((ligne && ligne.nomenclature) || (fiche && fiche.nomenclature) || '').trim(),
+    valeurUnitaire:
+      valeurUnitaire ||
+      nombrePositif(ligne && ligne.valeur_unitaire) ||
+      nombrePositif(fiche && fiche.valeur_unitaire),
+  };
 }
 
 async function loadTransfert(strapi, documentId) {
@@ -421,6 +486,10 @@ module.exports = guardedCoreController(createCoreController, TRANSFERT_UID, {
       return badRequest(ctx, 'Veuillez indiquer le Dépositaire.');
     }
 
+    // Nomenclature / valeur unitaire : reprises de la base quand le client ne
+    // les fournit pas (matériel déjà enregistré dans le stock).
+    const valeursMateriel = await resoudreValeursMateriel(app, body);
+
     // --- Génération automatique de la référence TRF-AAAA-NNN ---------------
     let reference = body.reference;
     if (!reference) {
@@ -455,6 +524,8 @@ module.exports = guardedCoreController(createCoreController, TRANSFERT_UID, {
           service_destinataire: serviceDestinataire || null,
           materiel: body.materiel || null,
           materiel_reference: body.materiel_reference || null,
+          nomenclature: valeursMateriel.nomenclature || null,
+          valeur_unitaire: valeursMateriel.valeurUnitaire || null,
           quantite,
           motif: body.motif || null,
           observation: body.observation || null,

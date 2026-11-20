@@ -421,6 +421,8 @@ export function NewTransfertPage({
         serviceSource,
         materiel: materielSelectionne!.materiel,
         materielReference: materielSelectionne!.reference,
+        nomenclature: materielSelectionne!.nomenclature,
+        valeurUnitaire: materielSelectionne!.valeurUnitaire,
         quantite: Number(quantite),
         motif,
         observation,

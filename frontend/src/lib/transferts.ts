@@ -57,6 +57,10 @@ export interface TransfertRecord {
   serviceDestinataire: string;
   materiel: string;
   materielReference: string;
+  /** Nomenclature du matériel, reliée à sa fiche en base. */
+  nomenclature?: string;
+  /** Valeur unitaire figée sur le transfert (base). */
+  valeurUnitaire?: number;
   quantite: number;
   motif: string;
   observation: string;
@@ -196,6 +200,8 @@ export interface NouveauTransfert {
   serviceDestinataire?: string;
   materiel: string;
   materielReference?: string;
+  nomenclature?: string;
+  valeurUnitaire?: number;
   quantite: number;
   motif: string;
   observation?: string;
@@ -368,6 +374,8 @@ export function creerTransfert(
     serviceDestinataire: input.serviceDestinataire || "",
     materiel: input.materiel,
     materielReference: input.materielReference || "—",
+    nomenclature: input.nomenclature || "",
+    valeurUnitaire: Math.max(0, Number(input.valeurUnitaire) || 0),
     quantite: Math.max(1, Number(input.quantite) || 1),
     motif: input.motif,
     observation: input.observation || "",
@@ -533,6 +541,10 @@ export interface StockLigne {
   service: string;
   materiel: string;
   reference?: string;
+  /** Nomenclature lue sur la ligne d'entrée / la fiche matériel. */
+  nomenclature?: string;
+  /** Valeur unitaire du matériel, reprise de la base. */
+  valeurUnitaire?: number;
   quantite: number;
 }
 
@@ -554,7 +566,9 @@ export function calculerStock(
     service: string,
     materiel: string,
     reference: string | undefined,
-    quantite: number
+    quantite: number,
+    nomenclature?: string,
+    valeurUnitaire?: number
   ) => {
     // `service` peut être vide : la destination d'un transfert est une
     // Direction, pas un service (la ligne de stock est alors rattachée à la
@@ -565,12 +579,18 @@ export function calculerStock(
     if (existant) {
       existant.quantite += quantite;
       if (!existant.reference && reference) existant.reference = reference;
+      if (!existant.nomenclature && nomenclature) existant.nomenclature = nomenclature;
+      if (!existant.valeurUnitaire && valeurUnitaire) {
+        existant.valeurUnitaire = valeurUnitaire;
+      }
     } else {
       map.set(cle, {
         direction,
         service,
         materiel,
         reference,
+        nomenclature: nomenclature || undefined,
+        valeurUnitaire: valeurUnitaire || undefined,
         quantite,
       });
     }
@@ -581,7 +601,15 @@ export function calculerStock(
     if (getStatutEntreeAffiche(e) !== "Validée") continue;
     if (e.lignes && e.lignes.length > 0) {
       for (const l of e.lignes) {
-        ajouter(e.direction, e.service, l.designation, l.reference, Number(l.quantite) || 0);
+        ajouter(
+          e.direction,
+          e.service,
+          l.designation,
+          l.reference,
+          Number(l.quantite) || 0,
+          l.nomenclature,
+          Number(l.prixUnitaire) || 0
+        );
       }
     } else {
       ajouter(e.direction, e.service, e.materiel, undefined, Number(e.quantite) || 0);
@@ -591,13 +619,23 @@ export function calculerStock(
   // 2) Transferts VALIDÉES → source −qté, destinataire +qté
   for (const a of transferts) {
     if (getStatutTransfertAffiche(a) !== "Validée") continue;
-    ajouter(a.direction, a.serviceSource, a.materiel, a.materielReference, -a.quantite);
+    ajouter(
+      a.direction,
+      a.serviceSource,
+      a.materiel,
+      a.materielReference,
+      -a.quantite,
+      a.nomenclature,
+      a.valeurUnitaire
+    );
     ajouter(
       directionDestinataireDe(a),
       a.serviceDestinataire,
       a.materiel,
       a.materielReference,
-      a.quantite
+      a.quantite,
+      a.nomenclature,
+      a.valeurUnitaire
     );
   }
 

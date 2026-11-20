@@ -1310,6 +1310,8 @@ interface RowTransfert {
   service_destinataire?: string | null;
   materiel?: string | null;
   materiel_reference?: string | null;
+  nomenclature?: string | null;
+  valeur_unitaire?: number | string | null;
   quantite?: number | null;
   motif?: string | null;
   observation?: string | null;
@@ -1403,6 +1405,8 @@ export function mapTransfert(row: RowTransfert): TransfertRecord {
     serviceDestinataire: row.service_destinataire || "",
     materiel: row.materiel || "—",
     materielReference: row.materiel_reference || "—",
+    nomenclature: row.nomenclature || "",
+    valeurUnitaire: Number(row.valeur_unitaire) || 0,
     quantite: Number(row.quantite) || 1,
     motif: row.motif || "",
     observation: row.observation || "",
@@ -1459,6 +1463,8 @@ export async function creerTransfertServeur(
         : {}),
       materiel: input.materiel,
       materiel_reference: input.materielReference || "",
+      nomenclature: input.nomenclature || "",
+      valeur_unitaire: input.valeurUnitaire || 0,
       quantite: input.quantite,
       motif: input.motif,
       observation: input.observation || "",

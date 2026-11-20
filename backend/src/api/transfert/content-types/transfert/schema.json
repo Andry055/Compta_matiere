@@ -38,6 +38,12 @@
     "materiel_reference": {
       "type": "string"
     },
+    "nomenclature": {
+      "type": "string"
+    },
+    "valeur_unitaire": {
+      "type": "decimal"
+    },
     "quantite": {
       "type": "integer",
       "default": 1

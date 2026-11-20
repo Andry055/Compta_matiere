@@ -410,6 +410,7 @@ export function DashboardLayout({ user, onLogout, notificationVersion = 0 }: Das
                 setTransfertCible(cible ?? null)
                 setActiveSection("transferts")
               }}
+              onOpenDirection={() => setActiveSection("departments")}
             />
 
             {/* Theme Toggle */}

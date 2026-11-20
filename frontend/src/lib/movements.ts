@@ -197,7 +197,7 @@ export interface EntreeRecord {
     chefService1?: string;
     chefService2?: string;
   };
-  /** Service / direction affecté à chaque validation (Dépositaire par service, chefs de service) */
+  /** Service / direction affecté à chaque validation (Dépositaire, chefs de service) */
   affectations?: {
     depositaire?: string;
     chefService1?: string;
@@ -338,9 +338,9 @@ export function splitDepartement(dept: string): {
 // ---------------------------------------------------------------------------
 
 /** Les trois signatures obligatoires d'une entrée */
-/** Libellés des rôles de validation — terme réglementaire : Dépositaire par service */
+/** Libellés des rôles de validation — terme réglementaire : Dépositaire */
 export const SIGNATURE_ROLE_LABELS = {
-  depositaire: "Dépositaire par service",
+  depositaire: "Dépositaire",
   chefService1: "Magasinier",
   chefService2: "Chef logistique",
 } as const;

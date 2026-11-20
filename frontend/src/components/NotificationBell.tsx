@@ -174,6 +174,9 @@ interface NotificationBellProps {
     documentId?: string;
     reference?: string;
   }) => void;
+  /** Ouvre la page Directions (gestion des directions) pour la direction portée
+   *  par une notification (le cas échéant). */
+  onOpenDirection?: () => void;
   /** Demandes du dépositaire qui attendent encore une décision serveur. */
   demandesEnAttente?: DemandeRecord[];
 }
@@ -202,6 +205,7 @@ export function NotificationBell({
   onOpenSortie,
   onOpenDemande,
   onOpenTransfert,
+  onOpenDirection,
   demandesEnAttente = [],
 }: NotificationBellProps) {
   const [open, setOpen] = useState(false);
@@ -363,10 +367,14 @@ export function NotificationBell({
     markNotificationRead(item.id);
     dismissNotification(item.id);
     refresh();
-    // Une notification de préparation (sortieDocumentId) ouvre directement
+    // Une notification portant une direction ouvre la page Directions ; sinon,
+    // une notification de préparation (sortieDocumentId) ouvre directement
     // l'ordre de sortie dans l'espace Distribution ; sinon, une notification
     // de nouvelle demande (demandeDocumentId) ouvre l'espace Demandes.
-    if (item.sortieDocumentId && onOpenSortie) {
+    if (item.direction && onOpenDirection) {
+      setOpen(false);
+      onOpenDirection();
+    } else if (item.sortieDocumentId && onOpenSortie) {
       setOpen(false);
       onOpenSortie(item.sortieDocumentId);
     } else if (item.demandeDocumentId && onOpenDemande) {

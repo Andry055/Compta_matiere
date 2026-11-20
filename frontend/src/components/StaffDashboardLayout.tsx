@@ -149,7 +149,7 @@ export function StaffDashboardLayout({ user, onLogout }: StaffDashboardLayoutPro
 
             {/* Notifications : cloche réelle, alimentée par les actions en
                 attente et les notifications du rôle connecté. */}
-            <NotificationBell user={user} />
+            <NotificationBell user={user} onOpenDirection={() => setActiveSection("departments")} />
 
             {/* Theme Toggle */}
             <ThemeToggle />

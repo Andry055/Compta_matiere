@@ -1192,7 +1192,7 @@ export interface ApiParametreSystemeParametreSysteme
         },
         number
       > &
-      Schema.Attribute.DefaultTo<5>;
+      Schema.Attribute.DefaultTo<10>;
     password_expiry: Schema.Attribute.Integer &
       Schema.Attribute.SetMinMax<
         {

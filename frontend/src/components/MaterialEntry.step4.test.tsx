@@ -59,7 +59,7 @@ function rendre(peutCertifier: boolean, onChange: (d: Partial<ReceptionData>) =>
       onOpenJournal={vi.fn()}
       onChange={onChange}
       peutCertifier={peutCertifier}
-      requiredRoleLabel="Dépositaire par service"
+      requiredRoleLabel="Dépositaire"
     />
   );
 }
@@ -99,7 +99,7 @@ describe("Étape 4 — la certification de l'enregistrement est une action du D�
         onOpenJournal={vi.fn()}
         onChange={vi.fn()}
         peutCertifier={false}
-        requiredRoleLabel="Dépositaire par service"
+        requiredRoleLabel="Dépositaire"
       />
     );
 

@@ -56,7 +56,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   return {
     ...actual,
     // VRAIE forme renvoyée par GET /api/session/role : `type` = CODE métier,
-    // `name` = LIBELLÉ affiché (« Dépositaire par service »). C'est bien ce que
+    // `name` = LIBELLÉ affiché (« Dépositaire »). C'est bien ce que
     // voit un dépositaire en production.
     fetchSessionRole: vi.fn(async () => ({
       id: 7,
@@ -65,7 +65,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       email: "hery@example.mg",
       department: null,
       fonction: null,
-      role: { id: 2, type: "depositaire", name: "Dépositaire par service" },
+      role: { id: 2, type: "depositaire", name: "Dépositaire" },
     })),
     fetchDirections: vi.fn(async () => []),
     fetchServices: vi.fn(async () => []),
@@ -95,7 +95,7 @@ describe("Inventaire → « Ajouter à l'ordre de sortie »", () => {
     fireEvent.click(bouton);
 
     expect(await screen.findByText("Nouvel ordre de sortie")).toBeTruthy();
-    // RÉGRESSION : le libellé « Dépositaire par service » doit ouvrir l'accès
+    // RÉGRESSION : le libellé « Dépositaire » doit ouvrir l'accès
     // (aucun refus), car la comparaison se fait sur le CODE `type`.
     expect(screen.queryByText(/Accès refusé/)).toBeNull();
     expect(screen.queryByText(/Accès réservé au rôle dépositaire/)).toBeNull();

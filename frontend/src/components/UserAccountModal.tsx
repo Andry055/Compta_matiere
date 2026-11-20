@@ -23,7 +23,7 @@ import {
 const ROLE_OPTIONS: Array<{ value: string; label: string }> = [
   { value: "demandeur", label: "Demandeur" },
   { value: "magasinier", label: "Magasinier" },
-  { value: "depositaire", label: "Dépositaire par service" },
+  { value: "depositaire", label: "Dépositaire" },
   { value: "logistique", label: "Chef logistique" },
   { value: "comptable", label: "Comptable" },
   { value: "admin", label: "Administrateur" },

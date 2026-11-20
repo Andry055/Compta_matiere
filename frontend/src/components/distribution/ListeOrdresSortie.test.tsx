@@ -68,7 +68,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       email: "hery@example.mg",
       department: null,
       fonction: null,
-      role: { id: 2, type: "depositaire", name: "Dépositaire par service" },
+      role: { id: 2, type: "depositaire", name: "Dépositaire" },
     })),
   };
 });

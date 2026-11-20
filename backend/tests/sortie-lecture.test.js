@@ -355,6 +355,8 @@ const ENTREE_SIGN_ACTIONS_ATTENDUES = [
   'api::entree.entree.createComplete',
   'api::entree.entree.sign',
   'api::entree.entree.reject',
+  // Saisie des articles d'une pièce reçue sans lignes (écran magasinier).
+  'api::entree.entree.ajouterLignes',
   'api::fournisseur.fournisseur.find',
   'api::fournisseur.fournisseur.findOne',
   'api::material.material.find',

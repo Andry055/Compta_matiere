@@ -175,8 +175,8 @@ const APP_ROLES = [
   },
   {
     type: 'depositaire',
-    name: 'Dépositaire par service',
-    description: 'Dépositaire du service : réceptionne, vérifie et valide les entrées (validation Dépositaire par service).',
+    name: 'Dépositaire',
+    description: 'Dépositaire : réceptionne, vérifie et valide les entrées (validation Dépositaire).',
   },
   {
     type: 'magasinier',
@@ -653,7 +653,7 @@ const DEMO_SIGNATAIRES = [
     email: 'hery.rakoto@mtefop.gov.mg',
     password: 'depositaire123',
     department: 'DAF - Service Comptabilité Matière',
-    fonction: 'Dépositaire par service',
+    fonction: 'Dépositaire',
     roleType: 'depositaire',
   },
   {

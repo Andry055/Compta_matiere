@@ -76,7 +76,7 @@ function Saisie({
       data={data}
       onChange={(partiel) => setData((d) => ({ ...d, ...partiel }))}
       canEdit
-      requiredRoleLabel="Dépositaire par service"
+      requiredRoleLabel="Dépositaire"
       materiels={materiels}
     />
   );

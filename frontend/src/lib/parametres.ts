@@ -60,7 +60,7 @@ export const PARAMETRES_PAR_DEFAUT: ParametresSysteme = {
   companyEmail: "admin@company.com",
   supportEmail: "support@company.com",
   maxUsers: 100,
-  miniJournalPageSize: 5,
+  miniJournalPageSize: 10,
 };
 
 /** Clé du formulaire → nom du champ côté API (snake_case). */
@@ -129,7 +129,7 @@ export async function fetchTaillePageMiniJournal(): Promise<number> {
       return Math.min(50, Math.max(1, Math.trunc(taille)));
     }
   } catch {
-    // Serveur injoignable : la pagination reste utilisable (5 par défaut).
+    // Serveur injoignable : la pagination reste utilisable (10 par défaut).
   }
   return PARAMETRES_PAR_DEFAUT.miniJournalPageSize;
 }

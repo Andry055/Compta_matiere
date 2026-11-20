@@ -151,6 +151,45 @@ function withEntreeScopeFilter(ctx, documentIds) {
     : appropriation;
 }
 
+/** Force la population des relations nécessaires au mini-journal (demandeur,
+ *  direction, service, fournisseur, lignes avec leur matériel et catégorie)
+ *  pour que les colonnes DIRECTION, MATÉRIEL, NOMENCLATURE et DEMANDEUR
+ *  affichent les valeurs issues de la base, indépendamment des paramètres
+ *  envoyés par le client (notamment pour l'administrateur qui ne passait pas
+ *  par withEntreeLignesPopulate). */
+function withEntreeDemandeurPopulate(ctx) {
+  const requested = ctx.query.populate;
+  const populate =
+    requested && typeof requested === 'object' && !Array.isArray(requested)
+      ? requested
+      : {};
+  const lignesDemandees =
+    populate.lignes && typeof populate.lignes === 'object' && !Array.isArray(populate.lignes)
+      ? populate.lignes
+      : {};
+  const relationsLignes =
+    lignesDemandees.populate &&
+    typeof lignesDemandees.populate === 'object' &&
+    !Array.isArray(lignesDemandees.populate)
+      ? lignesDemandees.populate
+      : {};
+  ctx.query.populate = {
+    ...populate,
+    demandeur: populate.demandeur || true,
+    direction: populate.direction || true,
+    service: populate.service || true,
+    fournisseur: populate.fournisseur || true,
+    lignes: {
+      ...lignesDemandees,
+      populate: {
+        ...relationsLignes,
+        materiel: relationsLignes.materiel || { populate: ['categorie'] },
+        photos: relationsLignes.photos || true,
+      },
+    },
+  };
+}
+
 /** Les demandeurs consultent le détail de chaque matériel reçu dans le mini-journal. */
 function withEntreeLignesPopulate(ctx) {
   const requested = ctx.query.populate;
@@ -403,6 +442,9 @@ module.exports = guardedCoreController(createCoreController, ENTREE_UID, {
    * Les rôles habilités ne sont pas filtrés (ils voient toutes les entrées).
    */
   async find(ctx) {
+    // Population du demandeur pour TOUS les rôles (dont l'admin) : la colonne
+    // « Demandeur » du mini-journal lit la relation utilisateur de la base.
+    withEntreeDemandeurPopulate(ctx);
     if (await isDemandeurSession(strapi, ctx)) {
       const entreesDeDirection = await documentIdsDeDirection(strapi, ctx.state.user);
       withEntreeScopeFilter(ctx, entreesDeDirection);
@@ -419,6 +461,8 @@ module.exports = guardedCoreController(createCoreController, ENTREE_UID, {
    * Réponse 404 pour ne pas distinguer une entrée absente d'une entrée externe.
    */
   async findOne(ctx) {
+    // Population du demandeur pour TOUS les rôles (dont l'admin).
+    withEntreeDemandeurPopulate(ctx);
     if (await isDemandeurSession(strapi, ctx)) {
       const documentId = ctx.params.id || ctx.params.documentId;
       const entreesDeDirection = await documentIdsDeDirection(strapi, ctx.state.user);
@@ -467,7 +511,7 @@ module.exports = guardedCoreController(createCoreController, ENTREE_UID, {
       }
       if (affectationsExigees) {
         if (!body.affectation_depositaire) {
-          return badRequest(ctx, 'Veuillez sélectionner le dépositaire par service.');
+          return badRequest(ctx, 'Veuillez sélectionner le dépositaire.');
         }
         if (!body.affectation_chef_service_1) {
           return badRequest(ctx, 'Veuillez sélectionner le Chef de service 1.');

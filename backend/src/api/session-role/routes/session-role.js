@@ -40,5 +40,10 @@ module.exports = {
       path: '/session/users/:id',
       handler: 'session-role.deleteUser',
     },
+    {
+      method: 'PUT',
+      path: '/session/password',
+      handler: 'session-role.changeOwnPassword',
+    },
   ],
 };

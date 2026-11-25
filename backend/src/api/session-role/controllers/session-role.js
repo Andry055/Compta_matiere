@@ -167,6 +167,18 @@ module.exports = {
     const role = await roleDeLUtilisateur(strapi, user.id);
     const direction = await directionDeLUtilisateur(strapi, user.id);
 
+    // Lit le drapeau « doit changer son mot de passe à la première connexion »
+    // directement en base (le JWT ne le porte pas).
+    let mustChangePassword = false;
+    try {
+      const enregistrement = await strapi.db
+        .query(USER_MODEL_UID)
+        .findOne({ where: { id: user.id }, select: ['mustChangePassword'] });
+      mustChangePassword = !!(enregistrement && enregistrement.mustChangePassword);
+    } catch (e) {
+      strapi.log.warn(`[session] mustChangePassword introuvable : ${e.message}`);
+    }
+
     // La réponse est bâtie à la main (et non via le Document Service) : elle
     // ne transite par aucun sanitizer, le champ `role` est donc réellement
     // présent — c'est tout l'objet de cette route.
@@ -180,6 +192,7 @@ module.exports = {
         fonction: user.fonction ?? null,
         role,
         direction,
+        mustChangePassword,
       },
     };
   },
@@ -253,18 +266,13 @@ module.exports = {
           fonction: compte.fonction || null,
           confirmed: compte.confirmed === true,
           blocked: compte.blocked === true,
+          mustChangePassword: compte.mustChangePassword === true,
           createdAt: compte.createdAt || null,
           phone: compte.phone || (employe && employe.phone) || null,
           direction: direction
             ? {
                 id: direction.id,
                 name: direction.nom_direction || null,
-              }
-            : null,
-          service: service
-            ? {
-                id: service.id,
-                name: service.nom_service || null,
               }
             : null,
         };
@@ -296,8 +304,6 @@ module.exports = {
     const username = String(body.username || '').trim();
     const email = String(body.email || '').trim().toLowerCase();
     const password = String(body.password || '');
-    const confirmPassword =
-      body.confirmPassword !== undefined ? String(body.confirmPassword) : null;
 
     if (username.length < 3) {
       return reponseErreur(
@@ -318,15 +324,6 @@ module.exports = {
         'Le mot de passe doit comporter au moins 6 caractères.'
       );
     }
-    if (confirmPassword !== null && confirmPassword !== password) {
-      return reponseErreur(
-        ctx,
-        400,
-        'ValidationError',
-        'Les mots de passe ne correspondent pas.'
-      );
-    }
-
     const role = await resoudreRole(strapi, body.roleType);
     if (!role.ok) {
       return reponseErreur(ctx, 400, 'ValidationError', role.message);
@@ -357,6 +354,10 @@ module.exports = {
             String(body.department || '').trim() || null,
           fonction: String(body.fonction || '').trim() || null,
           phone: String(body.phone || '').trim() || null,
+          mustChangePassword:
+            body.mustChangePassword === undefined
+              ? true
+              : !!body.mustChangePassword,
         });
       ctx.status = 201;
       return { data: { id: cree.id } };
@@ -432,18 +433,12 @@ module.exports = {
           'Le mot de passe doit comporter au moins 6 caractères.'
         );
       }
-      if (
-        body.confirmPassword !== undefined &&
-        String(body.confirmPassword) !== password
-      ) {
-        return reponseErreur(
-          ctx,
-          400,
-          'ValidationError',
-          'Les mots de passe ne correspondent pas.'
-        );
-      }
       data.password = password;
+      // Un changement de mot de passe explicite par l'admin soldé le drapeau
+      // « doit changer à la première connexion ».
+      if (body.mustChangePassword === undefined) {
+        data.mustChangePassword = false;
+      }
     }
 
     if (body.roleType !== undefined) {
@@ -470,7 +465,6 @@ module.exports = {
       }
       data.direction = direction.value;
     }
-
     if (body.department !== undefined) {
       data.department = String(body.department || '').trim() || null;
     }
@@ -480,10 +474,102 @@ module.exports = {
     if (body.phone !== undefined) {
       data.phone = String(body.phone || '').trim() || null;
     }
+    if (body.mustChangePassword !== undefined) {
+      data.mustChangePassword = !!body.mustChangePassword;
+    }
 
     try {
       await strapi.plugin('users-permissions').service('user').edit(id, data);
       return { data: { id } };
+    } catch (e) {
+      return reponseErreur(
+        ctx,
+        400,
+        'ValidationError',
+        messageEcriture(e, 'Modification')
+      );
+    }
+  },
+
+  /**
+   * PUT /api/session/password
+   * Changement du mot de passe du compte connecté, avec vérification de
+   * l'ancien mot de passe. Soldé le drapeau « doit changer à la première
+   * connexion ».
+   */
+  async changeOwnPassword(ctx) {
+    const user = ctx.state && ctx.state.user;
+    if (!user || !user.id) {
+      return reponseErreur(ctx, 401, 'UnauthorizedError', 'Connexion requise.');
+    }
+    const body = (ctx.request.body && ctx.request.body.data) || ctx.request.body || {};
+    const currentPassword = String(body.currentPassword || '');
+    const password = String(body.password || body.newPassword || '');
+    const confirmPassword =
+      body.confirmPassword !== undefined
+        ? String(body.confirmPassword)
+        : body.passwordConfirmation !== undefined
+          ? String(body.passwordConfirmation)
+          : null;
+
+    if (currentPassword.length === 0) {
+      return reponseErreur(
+        ctx,
+        400,
+        'ValidationError',
+        'Le mot de passe actuel est obligatoire.'
+      );
+    }
+    if (password.length < 6) {
+      return reponseErreur(
+        ctx,
+        400,
+        'ValidationError',
+        'Le nouveau mot de passe doit comporter au moins 6 caractères.'
+      );
+    }
+    if (confirmPassword !== null && confirmPassword !== password) {
+      return reponseErreur(
+        ctx,
+        400,
+        'ValidationError',
+        'Les mots de passe ne correspondent pas.'
+      );
+    }
+    if (currentPassword === password) {
+      return reponseErreur(
+        ctx,
+        400,
+        'ValidationError',
+        'Le nouveau mot de passe doit être différent de l\'actuel.'
+      );
+    }
+
+    const enregistrement = await strapi.db
+      .query(USER_MODEL_UID)
+      .findOne({ where: { id: user.id } });
+    if (!enregistrement) {
+      return reponseErreur(ctx, 404, 'NotFoundError', 'Utilisateur introuvable.');
+    }
+    const valide = await strapi
+      .plugin('users-permissions')
+      .service('user')
+      .validatePassword(currentPassword, enregistrement.password);
+    if (!valide) {
+      return reponseErreur(
+        ctx,
+        400,
+        'ValidationError',
+        'Le mot de passe actuel est incorrect.'
+      );
+    }
+
+    try {
+      await strapi.plugin('users-permissions').service('user').edit(user.id, {
+        password,
+        mustChangePassword: false,
+      });
+      return { data: { ok: true } };
     } catch (e) {
       return reponseErreur(
         ctx,

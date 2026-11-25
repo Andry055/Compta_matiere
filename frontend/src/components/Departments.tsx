@@ -11,14 +11,13 @@ import {
   Check,
   Loader2,
   Building2,
-  Briefcase,
   ArrowRightLeft,
 } from "lucide-react";
 import { DirectionsStructure } from "./DirectionsStructure";
 import { DirectionModal } from "./DirectionModal";
 import { EmployeeModal } from "./EmployeeModal";
 import { TransferEmployeeModal } from "./TransferEmployeeModal";
-import { createDirection, fetchOrganisation } from "../lib/api";
+import { createDirection, updateDirection, fetchOrganisation } from "../lib/api";
 import { toast } from "sonner";
 
 interface Employee {
@@ -400,7 +399,6 @@ export function Departments({
   const [expandedDirection, setExpandedDirection] = useState<number | null>(
     null
   );
-  const [expandedService, setExpandedService] = useState<number | null>(null);
 
   // Direction Modal States
   const [showDirectionModal, setShowDirectionModal] = useState(false);
@@ -497,10 +495,6 @@ export function Departments({
       ),
     0
   );
-  const totalServices = directions.reduce(
-    (sum, direction) => sum + direction.services.length,
-    0
-  );
   const activeEmployees = directions.reduce(
     (sum, direction) =>
       sum +
@@ -536,13 +530,6 @@ export function Departments({
           directeur_email: directionData.directorEmail || "",
           description: directionData.description || "",
           localisation: directionData.location || "",
-          services: (directionData.services || []).map((service) => ({
-            nom_service: service.name,
-            responsable: service.manager,
-            responsable_email: service.managerEmail,
-            description: service.description,
-            localisation: service.location,
-          })),
         });
         // Relecture depuis la base : la direction et ses services reçoivent
         // les identifiants attribués par Strapi.
@@ -560,12 +547,27 @@ export function Departments({
         setIsCreatingDirection(false);
       }
     } else if (selectedDirection) {
-      setDirections(
-        directions.map((d) =>
-          d.id === selectedDirection.id ? { ...d, ...directionData } : d
-        )
-      );
-      showNotification("Direction modifiée avec succès!", "success");
+      setIsCreatingDirection(true);
+      try {
+        await updateDirection(selectedDirection.id, {
+          nom_direction: (directionData.name || "").trim(),
+          directeur: directionData.director || "",
+          directeur_email: directionData.directorEmail || "",
+          description: directionData.description || "",
+          localisation: directionData.location || "",
+        });
+        setDirections(await fetchOrganisation());
+        showNotification("Direction modifiée et enregistrée en base!", "success");
+      } catch (error) {
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Modification de la direction impossible.";
+        toast.error(`Modification impossible : ${message}`);
+        throw error;
+      } finally {
+        setIsCreatingDirection(false);
+      }
     }
   };
 
@@ -790,7 +792,7 @@ export function Departments({
             Organigramme de l'Entreprise
           </h1>
           <p className="text-muted-foreground">
-            Structure organisationnelle : Directions et Services
+            Structure organisationnelle : Directions
           </p>
           <div className="mt-2 px-3 py-1 bg-blue-50 dark:bg-blue-900/20 rounded-lg inline-block">
             <span className="text-xs text-blue-700 dark:text-blue-300">
@@ -798,14 +800,14 @@ export function Departments({
             </span>
           </div>
         </div>
-        {(!readOnly || canCreateDirection) && (
+        {canCreateDirection && (
           <button
             onClick={handleCreateDirection}
             disabled={isCreatingDirection}
             className="group relative inline-flex items-center gap-3 px-6 py-3 bg-gradient-to-r from-primary to-primary/90 text-primary-foreground rounded-lg shadow-lg shadow-primary/25 transition-all duration-300 transform-gpu overflow-hidden font-medium min-w-[200px] justify-center hover:shadow-xl hover:shadow-primary/40 hover:scale-105 active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Building2 className="h-5 w-5 group-hover:rotate-12 transition-transform duration-300" />
-            <span>Nouvelle Direction</span>
+            <span>Créer une Direction</span>
           </button>
         )}
       </div>
@@ -817,7 +819,7 @@ export function Departments({
       )}
 
       {/* Statistics Cards */}
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         <div className="cm-panel cm-panel-solid rounded-lg p-4">
           <div className="flex items-center gap-3">
             <Building2 className="h-8 w-8 p-2 bg-blue-100 text-blue-600 rounded-lg dark:bg-blue-900/30 dark:text-blue-400" />
@@ -825,20 +827,6 @@ export function Departments({
               <div className="text-sm text-muted-foreground">Directions</div>
               <div className="text-xl text-card-foreground">
                 {directions.length}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="cm-panel cm-panel-solid rounded-lg p-4">
-          <div className="flex items-center gap-3">
-            <Briefcase className="h-8 w-8 p-2 bg-orange-100 text-orange-600 rounded-lg dark:bg-orange-900/30 dark:text-orange-400" />
-            <div>
-              <div className="text-sm text-muted-foreground">
-                Total Services
-              </div>
-              <div className="text-xl text-card-foreground">
-                {totalServices}
               </div>
             </div>
           </div>
@@ -879,21 +867,12 @@ export function Departments({
       <DirectionsStructure
         directions={directions}
         expandedDirection={expandedDirection}
-        expandedService={expandedService}
         onDirectionToggle={(directionId) =>
           setExpandedDirection(
             expandedDirection === directionId ? null : directionId
           )
         }
-        onServiceToggle={(serviceId) =>
-          setExpandedService(expandedService === serviceId ? null : serviceId)
-        }
-        onAddEmployee={handleAddEmployee}
-        onEditEmployee={handleEditEmployee}
-        onTransferEmployee={handleTransferEmployee}
         onEditDirection={handleEditDirection}
-        addingEmployees={addingEmployees}
-        getStatusColor={getStatusColor}
         readOnly={readOnly}
       />
 

@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
-  Briefcase,
   Building2,
   Eye,
   EyeOff,
@@ -73,12 +72,11 @@ interface FormState {
   email: string;
   phone: string;
   password: string;
-  confirmPassword: string;
   roleType: string;
   status: UserAccount["status"];
   fonction: string;
   directionId: number;
-  serviceId: number;
+  mustChangePassword: boolean;
 }
 
 const EMPTY_FORM: FormState = {
@@ -86,12 +84,11 @@ const EMPTY_FORM: FormState = {
   email: "",
   phone: "",
   password: "",
-  confirmPassword: "",
   roleType: "demandeur",
   status: "Actif",
   fonction: "",
   directionId: 0,
-  serviceId: 0,
+  mustChangePassword: true,
 };
 
 function messageErreur(e: unknown): string {
@@ -118,13 +115,11 @@ export function UserAccountModal({
   const [enregistrement, setEnregistrement] = useState(false);
   const [erreur, setErreur] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setErreur("");
     setShowPassword(false);
-    setShowConfirmPassword(false);
     setForm(
       mode === "edit" && user
         ? {
@@ -137,7 +132,7 @@ export function UserAccountModal({
             status: user.status,
             fonction: user.fonction,
             directionId: 0,
-            serviceId: 0,
+            mustChangePassword: user.mustChangePassword ?? false,
           }
         : { ...EMPTY_FORM }
     );
@@ -164,7 +159,7 @@ export function UserAccountModal({
     };
   }, [open, mode, user]);
 
-  // Pré-remplit la direction/service à partir du compte édité, une fois
+  // Pré-remplit la direction à partir du compte édité, une fois
   // l'organigramme chargé (par identifiant si connu, sinon par libellé).
   useEffect(() => {
     if (!open || mode !== "edit" || !user || directions.length === 0) return;
@@ -174,15 +169,9 @@ export function UserAccountModal({
         d.name === user.directionName
     );
     if (!direction) return;
-    const service = direction.services.find(
-      (s) =>
-        (user.serviceId != null && s.id === user.serviceId) ||
-        s.name === user.serviceName
-    );
     setForm((prev) => ({
       ...prev,
       directionId: direction.id,
-      serviceId: service ? service.id : 0,
     }));
   }, [open, mode, user, directions]);
 
@@ -204,7 +193,6 @@ export function UserAccountModal({
     const phone = form.phone.trim();
     const fonction = form.fonction.trim();
     const motDePasse = form.password;
-    const confirmationMotDePasse = form.confirmPassword;
 
     if (username.length < 3) {
       setErreur("Le nom d'utilisateur doit comporter au moins 3 caractères.");
@@ -222,21 +210,12 @@ export function UserAccountModal({
       setErreur("Le nouveau mot de passe doit comporter au moins 6 caractères.");
       return;
     }
-    if ((mode === "create" || motDePasse.length > 0) && motDePasse !== confirmationMotDePasse) {
-      setErreur("Les mots de passe ne correspondent pas.");
-      return;
-    }
     if (!directionChoisie) {
       setErreur("Veuillez sélectionner une direction.");
       return;
     }
 
-    const service = directionChoisie.services.find(
-      (s) => s.id === form.serviceId
-    );
-    const department = service
-      ? `${directionChoisie.name} - ${service.name}`
-      : directionChoisie.name;
+    const department = directionChoisie.name;
 
     const payload: UserInput = {
       username,
@@ -247,8 +226,9 @@ export function UserAccountModal({
       directionId: directionChoisie.id,
       department,
       fonction,
+      mustChangePassword: form.mustChangePassword,
       ...(motDePasse
-        ? { password: motDePasse, confirmPassword: confirmationMotDePasse }
+        ? { password: motDePasse }
         : {}),
     };
 
@@ -381,7 +361,7 @@ export function UserAccountModal({
             </h3>
 
             <div className="grid gap-4 md:grid-cols-2">
-              <div>
+              <div className="md:col-span-2">
                 <label
                   htmlFor="user-direction-select"
                   className="mb-2 block text-sm text-muted-foreground"
@@ -397,7 +377,6 @@ export function UserAccountModal({
                       setForm((prev) => ({
                         ...prev,
                         directionId: Number(e.target.value),
-                        serviceId: 0,
                       }))
                     }
                     disabled={
@@ -415,30 +394,6 @@ export function UserAccountModal({
                     {directions.map((direction) => (
                       <option key={direction.id} value={direction.id}>
                         {direction.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-2 block text-sm text-muted-foreground">
-                  Service
-                </label>
-                <div className="relative">
-                  <Briefcase className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                  <select
-                    value={form.serviceId}
-                    onChange={(e) =>
-                      changer("serviceId", Number(e.target.value))
-                    }
-                    disabled={!directionChoisie}
-                    className="w-full rounded-lg border border-border bg-background py-2 pl-10 pr-3 focus:border-transparent focus:ring-2 focus:ring-ring disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    <option value={0}>Direction seule (sans service)</option>
-                    {(directionChoisie?.services || []).map((service) => (
-                      <option key={service.id} value={service.id}>
-                        {service.name}
                       </option>
                     ))}
                   </select>
@@ -525,45 +480,19 @@ export function UserAccountModal({
               </div>
 
               <div className="md:col-span-2">
-                <label className="mb-2 block text-sm text-muted-foreground">
-                  Confirmer le mot de passe {mode === "create" && "*"}
-                </label>
-                <div className="relative">
+                <label className="flex items-center gap-2 text-sm text-muted-foreground">
                   <input
-                    type={showConfirmPassword ? "text" : "password"}
-                    value={form.confirmPassword}
+                    type="checkbox"
+                    checked={form.mustChangePassword}
                     onChange={(e) =>
-                      changer("confirmPassword", e.target.value)
+                      changer("mustChangePassword", e.target.checked)
                     }
-                    className="w-full rounded-lg border border-border bg-background py-2 pl-3 pr-12 focus:border-transparent focus:ring-2 focus:ring-ring"
-                    placeholder={
-                      mode === "edit"
-                        ? "Confirmer uniquement en cas de modification"
-                        : "Répéter le mot de passe"
-                    }
+                    className="h-4 w-4"
                   />
-                  <div className="absolute right-2 top-1/2 flex -translate-y-1/2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setShowConfirmPassword(!showConfirmPassword)
-                      }
-                      className="p-1 text-muted-foreground transition-colors hover:text-foreground"
-                      aria-label={
-                        showConfirmPassword
-                          ? "Masquer la confirmation du mot de passe"
-                          : "Afficher la confirmation du mot de passe"
-                      }
-                    >
-                      {showConfirmPassword ? (
-                        <EyeOff className="h-4 w-4" />
-                      ) : (
-                        <Eye className="h-4 w-4" />
-                      )}
-                    </button>
-                  </div>
-                </div>
+                  Forcer le changement de mot de passe à la première connexion
+                </label>
               </div>
+
             </div>
           </div>
 

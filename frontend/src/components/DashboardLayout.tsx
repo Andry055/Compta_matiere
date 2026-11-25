@@ -202,7 +202,7 @@ export function DashboardLayout({ user, onLogout, notificationVersion = 0 }: Das
       case "departments":
         return (
           <Departments
-            readOnly={user.role === 'admin'}
+            readOnly={user.role !== 'admin'}
             canCreateDirection={user.role === 'admin'}
           />
         )

@@ -78,6 +78,7 @@ export interface StrapiAuthUser {
   fonction?: string | null;
   role?: StrapiRole | null;
   direction?: { id: number; nom_direction: string } | null;
+  mustChangePassword?: boolean;
 }
 
 /**
@@ -143,9 +144,33 @@ export async function fetchSessionRole(): Promise<StrapiAuthUser | null> {
       fonction: u.fonction ?? null,
       role: { id: u.role.id, type: u.role.type, name: u.role.name },
       direction: u.direction ?? null,
+      mustChangePassword: !!u.mustChangePassword,
     };
   } catch {
     return null;
+  }
+}
+
+export async function changeOwnPassword(
+  currentPassword: string,
+  newPassword: string
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    await api.put(
+      "/api/session/password",
+      { data: { currentPassword, password: newPassword, confirmPassword: newPassword } },
+      { timeout: 10000 }
+    );
+    return { ok: true };
+  } catch (e) {
+    const axiosErr = e as { response?: { data?: { error?: { message?: string } } } };
+    return {
+      ok: false,
+      error:
+        axiosErr.response?.data?.error?.message ||
+        (e instanceof Error ? e.message : "") ||
+        "Changement de mot de passe impossible.",
+    };
   }
 }
 
@@ -2534,23 +2559,23 @@ export interface NouvelleDirectionPayload {
   directeur?: string;
   directeur_email?: string;
   localisation?: string;
-  services?: Array<{
-    nom_service: string;
-    responsable?: string;
-    responsable_email?: string;
-    description?: string;
-    localisation?: string;
-  }>;
 }
 
 /**
- * Crée une direction (et ses services) dans la base.
+ * Crée une direction dans la base.
  * L'action backend est réservée au rôle admin ; elle écrit en statut publié.
  */
 export async function createDirection(
   payload: NouvelleDirectionPayload
 ): Promise<void> {
   await api.post("/api/directions/create-direction", { data: payload });
+}
+
+export async function updateDirection(
+  id: number,
+  payload: Partial<NouvelleDirectionPayload>
+): Promise<void> {
+  await api.put(`/api/directions/${id}/update-direction`, { data: payload });
 }
 
 export async function fetchOrganisation(): Promise<OrgDirection[]> {

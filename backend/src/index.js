@@ -236,6 +236,7 @@ const DEMAND_ACTIONS = [
   'api::demande.demande.update',
   'plugin::users-permissions.user.me',
   SESSION_ROLE_ACTION,
+  'api::session-role.session-role.changeOwnPassword',
   // Flux SSE de notifications push en temps réel (EventSource, JWT en query param).
   'api::notification.notification.stream',
 ];
@@ -789,6 +790,14 @@ async function ensureAuthSetup(strapi) {
         data: { action: actionDirection, role: roles.admin.id },
       });
       accordees.add(cleDirection);
+    }
+    const actionUpdateDirection = 'api::direction.direction.updateDirection';
+    const cleUpdateDirection = `admin:${actionUpdateDirection}`;
+    if (!accordees.has(cleUpdateDirection)) {
+      await permQuery.create({
+        data: { action: actionUpdateDirection, role: roles.admin.id },
+      });
+      accordees.add(cleUpdateDirection);
     }
   }
 

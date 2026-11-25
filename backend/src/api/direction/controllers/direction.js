@@ -1,15 +1,5 @@
 'use strict';
 
-/**
- * direction controller
- *
- * Lecture : routeur core (`find` / `findOne`).
- * Écriture : action custom `createDirection`, réservée au rôle admin
- * applicatif. Elle écrit dans la table `directions` et crée les services
- * saisis dans la même opération, en statut publié pour qu'ils soient
- * immédiatement visibles par `GET /api/directions`.
- */
-
 const { createCoreController } = require('@strapi/strapi').factories;
 const {
   getRoleCode,
@@ -18,7 +8,6 @@ const {
 } = require('../../../utils/roleGuard');
 
 const DIRECTION_UID = 'api::direction.direction';
-const SERVICE_UID = 'api::service.service';
 
 function refusValidation(ctx, message) {
   ctx.status = 400;
@@ -82,27 +71,55 @@ module.exports = createCoreController(DIRECTION_UID, ({ strapi }) => ({
       status: 'published',
     });
 
-    for (const service of Array.isArray(data.services) ? data.services : []) {
-      const nomService = String(service.nom_service || '').trim();
-      if (!nomService) continue;
-
-      const donneesService = {
-        nom_service: nomService,
-        description: String(service.description || '').trim(),
-        responsable: String(service.responsable || '').trim(),
-        localisation: String(service.localisation || '').trim(),
-        direction: direction.documentId,
-      };
-      const emailService = String(service.responsable_email || '').trim();
-      if (emailService) donneesService.responsable_email = emailService;
-
-      await strapi.documents(SERVICE_UID).create({
-        data: donneesService,
-        status: 'published',
-      });
-    }
-
     ctx.status = 201;
     ctx.body = { data: direction };
   },
-}));
+
+  async updateDirection(ctx) {
+    const user = ctx.state && ctx.state.user;
+    if (!user || !user.id) {
+      return forbid(ctx, 'Authentification requise.');
+    }
+    const code = await getRoleCode(strapi, user.id);
+    if (code !== ADMIN_ROLE) {
+      return forbid(ctx, "Seul l'administrateur peut modifier une direction.");
+    }
+
+    const idParam = ctx.params && ctx.params.id;
+    const body = ctx.request.body || {};
+    const data = body.data || body;
+
+    const idNum = Number(idParam || data.id);
+    if (!Number.isInteger(idNum) || idNum <= 0) {
+      return refusValidation(ctx, 'Identifiant de direction invalide.');
+    }
+    const direction = await strapi.db.query(DIRECTION_UID).findOne({ where: { id: idNum } });
+    if (!direction) {
+      return refusValidation(ctx, 'Direction introuvable.');
+    }
+
+    const donnees = {};
+    const nom = String(data.nom_direction || data.name || '').trim();
+    if (nom) donnees.nom_direction = nom;
+    if (data.description !== undefined) donnees.description = String(data.description || '').trim();
+    if (data.directeur !== undefined || data.director !== undefined)
+      donnees.directeur = String(data.directeur || data.director || '').trim();
+    if (data.directeur_email !== undefined || data.directorEmail !== undefined)
+      donnees.directeur_email = String(data.directeur_email || data.directorEmail || '').trim();
+    if (data.localisation !== undefined || data.location !== undefined)
+      donnees.localisation = String(data.localisation || data.location || '').trim();
+    if (data.abreviation !== undefined) donnees.abreviation = String(data.abreviation || '').trim();
+
+    const now = Date.now();
+    if (Object.keys(donnees).length > 0) {
+      donnees.updated_at = now;
+      await strapi.db.query(DIRECTION_UID).update({ where: { id: idNum }, data: donnees });
+    }
+
+    const updated = await strapi.db.query(DIRECTION_UID).findOne({
+      where: { id: idNum },
+    });
+    ctx.status = 200;
+    ctx.body = { data: updated };
+  },
+}));

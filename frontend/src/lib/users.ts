@@ -11,10 +11,9 @@ export interface UserAccount {
   phone: string;
   directionId?: number | null;
   directionName: string;
-  serviceId?: number | null;
-  serviceName: string;
   status: "Actif" | "Inactif" | "Suspendu";
   createdAt: string | null;
+  mustChangePassword?: boolean;
 }
 
 /** Charge utile de création/modification d'un compte (admin uniquement). */
@@ -22,14 +21,13 @@ export interface UserInput {
   username: string;
   email: string;
   password?: string;
-  /** Confirmation saisie dans le formulaire ; jamais enregistrée en base. */
-  confirmPassword?: string;
   roleType: string;
   status: UserAccount["status"];
   directionId?: number | null;
   department?: string;
   fonction?: string;
   phone?: string;
+  mustChangePassword?: boolean;
 }
 
 export async function createUser(input: UserInput): Promise<void> {
@@ -57,9 +55,9 @@ interface ApiUser {
   phone?: string | null;
   confirmed?: boolean;
   blocked?: boolean;
+  mustChangePassword?: boolean;
   createdAt?: string | null;
   direction?: { id?: number | null; name?: string | null } | null;
-  service?: { id?: number | null; name?: string | null } | null;
 }
 
 export async function fetchUsers(): Promise<UserAccount[]> {
@@ -85,17 +83,15 @@ export async function fetchUsers(): Promise<UserAccount[]> {
       fonction: user.fonction || "",
       phone: user.phone || "",
       directionId: user.direction?.id ?? null,
-      serviceId: user.service?.id ?? null,
       directionName:
         user.direction?.name || departmentParts[0] || "Non renseignée",
-      serviceName:
-        user.service?.name || departmentParts.slice(1).join(" - ") || "—",
       status: user.blocked
         ? "Suspendu"
         : user.confirmed
           ? "Actif"
           : "Inactif",
       createdAt: user.createdAt || null,
+      mustChangePassword: user.mustChangePassword ?? false,
     };
   });
 }

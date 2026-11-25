@@ -1,10 +1,28 @@
 import React, { useState } from "react";
-import { Eye, EyeOff, LogIn, Loader2, Users, Sun, Moon } from "lucide-react";
+import {
+  Check,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Loader2,
+  LockKeyhole,
+  LogIn,
+  Moon,
+  ShieldCheck,
+  Sun,
+  Users,
+} from "lucide-react";
 import { User as UserType } from "../App";
 const logoMtefop = new URL("../../assets/LogoMETFOP.png", import.meta.url).href;
 const logo = new URL("../../assets/logo.png", import.meta.url).href;
 const bgPhoto = new URL("../../assets/METFOP.jpg", import.meta.url).href;
-import { strapiLogin, fetchSessionRole, setStrapiSession } from "../lib/api";
+import {
+  strapiLogin,
+  fetchSessionRole,
+  setStrapiSession,
+  changeOwnPassword,
+  type StrapiAuthUser,
+} from "../lib/api";
 import { mapStrapiUser } from "../lib/session";
 
 interface LoginScreenProps {
@@ -96,6 +114,18 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
   const [showDemoCredentials, setShowDemoCredentials] = useState(false);
+  const [changementObligatoire, setChangementObligatoire] = useState(false);
+  const [sessionEnAttente, setSessionEnAttente] = useState<StrapiAuthUser | null>(null);
+  const [jwtEnAttente, setJwtEnAttente] = useState<string | null>(null);
+  const [ancienMotDePasse, setAncienMotDePasse] = useState("");
+  const [nouveauMotDePasse, setNouveauMotDePasse] = useState("");
+  const [confirmationMotDePasse, setConfirmationMotDePasse] = useState("");
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [checklist, setChecklist] = useState({ length: false, upper: false, lower: false, digit: false });
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [erreurChangement, setErreurChangement] = useState("");
+  const [chargementChangement, setChargementChangement] = useState(false);
 
   // Thème : on applique immédiatement le choix enregistré (même clé « theme »
   // que le bouton du tableau de bord) pour que connexion et application
@@ -115,20 +145,20 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
     localStorage.setItem("theme", next ? "dark" : "light");
   };
 
+  const applyRememberMe = () => {
+    if (bMe) {
+      localStorage.setItem("bMe", "true");
+      localStorage.setItem("savedEmail", email);
+    } else {
+      localStorage.removeItem("bMe");
+      localStorage.removeItem("savedEmail");
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
     setIsLoading(true);
-
-    const applyRememberMe = () => {
-      if (bMe) {
-        localStorage.setItem("bMe", "true");
-        localStorage.setItem("savedEmail", email);
-      } else {
-        localStorage.removeItem("bMe");
-        localStorage.removeItem("savedEmail");
-      }
-    };
 
     const strapiAuth = await strapiLogin(email, password);
 
@@ -137,6 +167,14 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
       if (user) setStrapiSession(strapiAuth.jwt, user);
       const mapped = mapStrapiUser(user ?? strapiAuth.user);
       if (mapped) {
+        if (user?.mustChangePassword) {
+          setSessionEnAttente(user);
+          setJwtEnAttente(strapiAuth.jwt);
+          setAncienMotDePasse(password);
+          setChangementObligatoire(true);
+          setIsLoading(false);
+          return;
+        }
         applyRememberMe();
         setIsLoading(false);
         onLogin(mapped);
@@ -182,6 +220,175 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
     setError("");
   };
 
+  const soumettreChangementMotDePasse = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErreurChangement("");
+    if (!checklist.length || !checklist.upper || !checklist.lower || !checklist.digit) {
+      setErreurChangement("Le mot de passe doit contenir au moins 6 caractères, une majuscule, une minuscule et un chiffre.");
+      return;
+    }
+    if (nouveauMotDePasse.length < 6) {
+      setErreurChangement("Le nouveau mot de passe doit comporter au moins 6 caractères.");
+      return;
+    }
+    if (nouveauMotDePasse !== confirmationMotDePasse) {
+      setErreurChangement("Les mots de passe ne correspondent pas.");
+      return;
+    }
+    setChargementChangement(true);
+    const resultat = await changeOwnPassword(ancienMotDePasse, nouveauMotDePasse);
+    setChargementChangement(false);
+    if (!resultat.ok) {
+      setErreurChangement(resultat.error || "Changement impossible.");
+      return;
+    }
+    const sessionMaj = sessionEnAttente
+      ? { ...sessionEnAttente, mustChangePassword: false }
+      : sessionEnAttente;
+    if (sessionMaj && jwtEnAttente) {
+      setStrapiSession(jwtEnAttente, sessionMaj);
+    }
+    const mapped = mapStrapiUser(sessionMaj);
+    if (mapped) {
+      applyRememberMe();
+      onLogin(mapped);
+    }
+  };
+
+  if (changementObligatoire) {
+    const nouveauMotDePasseValide =
+      checklist.length && checklist.upper && checklist.lower && checklist.digit;
+
+    return (
+      <div className="lg-password-page">
+        <style>{`
+          .lg-password-page { min-height: 100vh; display: grid; place-items: center; padding: 24px;
+            box-sizing: border-box; background: radial-gradient(ellipse at 50% 45%, #002b40 0%, #001a2a 58%, #00131f 100%); }
+          .lg-password-card { width: min(100%, 420px); padding: 24px; box-sizing: border-box;
+            border: 1px solid #06415b; background: rgba(0, 27, 43, .9); color: #d7e9f2; }
+          .lg-password-head { display: flex; align-items: flex-start; gap: 14px; }
+          .lg-password-mark { width: 38px; height: 38px; flex: 0 0 38px; display: grid;
+            place-items: center; color: #001c29; background: linear-gradient(135deg, #08a9c6, #00d5bb); }
+          .lg-password-card .lg-title { margin: 1px 0 0; color: #e5f0f5; font-size: 19px;
+            font-weight: 700; line-height: 1.2; letter-spacing: -.02em; }
+          .lg-password-card .lg-sub { margin: 8px 0 0; color: #83aabd; font-size: 12px; line-height: 1.55; }
+          .lg-password-divider { height: 1px; margin: 16px 0 18px; background: #06415b; }
+          .lg-password-card .lg-form { display: flex; flex-direction: column; gap: 15px; }
+          .lg-password-card .lg-label { margin: 0 0 6px; color: #c9dce6; font-size: 12px; font-weight: 600; }
+          .lg-password-card .lg-field { position: relative; }
+          .lg-password-card .lg-field-icon { position: absolute; left: 12px; top: 50%;
+            transform: translateY(-50%); color: #78a7bd; pointer-events: none; }
+          .lg-password-card .lg-input { width: 100%; height: 42px; padding: 0 42px 0 38px;
+            box-sizing: border-box; border: 1px solid #07506b; border-radius: 0;
+            background: #001a2a; color: #d9eaf1; font-size: 13px; }
+          .lg-password-card .lg-input::placeholder { color: #527d91; opacity: 1; }
+          .lg-password-card .lg-input:focus { border-color: #00aeca; outline: 1px solid #00aeca; outline-offset: -1px; }
+          .lg-password-card .lg-eye { position: absolute; top: 50%; right: 8px; transform: translateY(-50%);
+            display: flex; padding: 4px; border: 0; background: transparent; color: #78a7bd; cursor: pointer; }
+          .lg-password-requirements { display: flex; flex-wrap: wrap; gap: 6px; margin-top: -7px; }
+          .lg-password-requirement { display: inline-flex; align-items: center; gap: 5px;
+            padding: 4px 8px; border: 1px solid #07506b; color: #83aabd; font-size: 10px; line-height: 1.2; }
+          .lg-password-requirement.is-valid { border-color: #087c85; color: #4dd6c7; }
+          .lg-password-card .lg-alert { display: flex; padding: 10px; border: 1px solid #7f2a30;
+            background: #3a1418; color: #ff9d9d; font-size: 12px; }
+          .lg-password-card .lg-btn { height: 44px; margin-top: 8px; border: 0; border-radius: 0;
+            background: linear-gradient(100deg, #00609a, #00a987); color: #001b29;
+            font-size: 13px; font-weight: 700; }
+          .lg-password-card .lg-btn:disabled { opacity: .7; }
+          @media (max-width: 480px) { .lg-password-page { padding: 16px; }
+            .lg-password-card { padding: 20px; } }
+          `}</style>
+        <main className="lg-password-card">
+          <header className="lg-password-head">
+            <span className="lg-password-mark" aria-hidden="true">
+              <ShieldCheck size={19} />
+            </span>
+            <div>
+              <h2 className="lg-title">Changement de mot de passe obligatoire</h2>
+              <p className="lg-sub">
+                Pour sécuriser votre compte, définissez un nouveau mot de passe avant de continuer.
+              </p>
+            </div>
+          </header>
+          <div className="lg-password-divider" aria-hidden="true" />
+          <form onSubmit={soumettreChangementMotDePasse} className="lg-form">
+            {erreurChangement && (
+              <div role="alert" className="lg-alert"><span>{erreurChangement}</span></div>
+            )}
+            <div>
+              <label htmlFor="current-password" className="lg-label">Mot de passe actuel</label>
+              <div className="lg-field">
+                <LockKeyhole className="lg-field-icon" size={16} aria-hidden="true" />
+                <input id="current-password" type={showCurrentPassword ? "text" : "password"}
+                  value={ancienMotDePasse} onChange={(e) => setAncienMotDePasse(e.target.value)}
+                  className="lg-input" autoComplete="current-password" placeholder="Votre mot de passe actuel" required />
+                <button type="button" onClick={() => setShowCurrentPassword((v) => !v)}
+                  aria-label={showCurrentPassword ? "Masquer le mot de passe actuel" : "Afficher le mot de passe actuel"}
+                  className="lg-eye">
+                  {showCurrentPassword ? <EyeOff size={20} /> : <Eye size={20} />}
+                </button>
+              </div>
+            </div>
+            <div>
+              <label htmlFor="new-password" className="lg-label">Nouveau mot de passe</label>
+              <div className="lg-field">
+                <KeyRound className="lg-field-icon" size={16} aria-hidden="true" />
+                <input id="new-password" type={showNewPassword ? "text" : "password"}
+                  value={nouveauMotDePasse} onChange={(e) => {
+                    const value = e.target.value;
+                    setNouveauMotDePasse(value);
+                    setChecklist({ length: value.length >= 6, upper: /[A-Z]/.test(value),
+                      lower: /[a-z]/.test(value), digit: /[0-9]/.test(value) });
+                  }} className="lg-input" autoComplete="new-password" placeholder="Au moins 6 caractères" required />
+                <button type="button" onClick={() => setShowNewPassword((v) => !v)}
+                  aria-label={showNewPassword ? "Masquer le nouveau mot de passe" : "Afficher le nouveau mot de passe"}
+                  className="lg-eye">
+                  {showNewPassword ? <EyeOff size={20} /> : <Eye size={20} />}
+                </button>
+              </div>
+            </div>
+            <div className="lg-password-requirements" aria-label="Critères du mot de passe">
+              <span className={`lg-password-requirement ${checklist.length ? "is-valid" : ""}`}>
+                {checklist.length && <Check size={11} aria-hidden="true" />}6 caractères
+              </span>
+              <span className={`lg-password-requirement ${checklist.upper ? "is-valid" : ""}`}>
+                {checklist.upper && <Check size={11} aria-hidden="true" />}Majuscule
+              </span>
+              <span className={`lg-password-requirement ${checklist.lower ? "is-valid" : ""}`}>
+                {checklist.lower && <Check size={11} aria-hidden="true" />}Minuscule
+              </span>
+              <span className={`lg-password-requirement ${checklist.digit ? "is-valid" : ""}`}>
+                {checklist.digit && <Check size={11} aria-hidden="true" />}Chiffre
+              </span>
+            </div>
+            <div>
+              <label htmlFor="confirm-password" className="lg-label">Confirmer le nouveau mot de passe</label>
+              <div className="lg-field">
+                <Check className="lg-field-icon" size={16} aria-hidden="true" />
+                <input id="confirm-password" type={showConfirmPassword ? "text" : "password"}
+                  value={confirmationMotDePasse} onChange={(e) => setConfirmationMotDePasse(e.target.value)}
+                  className="lg-input" autoComplete="new-password" placeholder="Répéter le mot de passe" required />
+                <button type="button" onClick={() => setShowConfirmPassword((v) => !v)}
+                  aria-label={showConfirmPassword ? "Masquer la confirmation" : "Afficher la confirmation"}
+                  className="lg-eye">
+                  {showConfirmPassword ? <EyeOff size={20} /> : <Eye size={20} />}
+                </button>
+              </div>
+            </div>
+            <p className="lg-sub" aria-live="polite">
+              {nouveauMotDePasseValide
+                ? "Le mot de passe respecte les règles."
+                : "Au moins 6 caractères, une majuscule, une minuscule et un chiffre."}
+            </p>
+            <button type="submit" className="lg-btn" disabled={chargementChangement}>
+              {chargementChangement ? <Loader2 className="lg-spin" size={20} /> : "Enregistrer le mot de passe"}
+            </button>
+          </form>
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div className="lg-page">
       {/* Styles scoped — Tailwind du projet est figé : CSS maison garanti */}
@@ -206,9 +413,9 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
 
         /* En-tête : logo MTEFoP calé à gauche, bloc de marque centré sur la page */
         .lg-header { position: relative; width: 100%; display: flex; align-items: center;
-          justify-content: center; min-height: 72px; margin-bottom: 36px; }
+          justify-content: center; min-height: 120px; margin-bottom: 36px; }
         .lg-logo-m { position: absolute; left: 0; top: 50%; transform: translateY(-50%);
-          height: 70px; width: auto; object-fit: contain;
+          height: 110px; width: auto; object-fit: contain;
           filter: drop-shadow(0 6px 14px rgba(20, 60, 110, .12)); }
         .lg-brand { display: flex; align-items: center; gap: 14px; }
         .lg-brand-icon { height: 60px; width: 60px; border-radius: 14px; object-fit: contain;
@@ -361,7 +568,7 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
           .lg-bg { display: none; }
           .lg-content { padding: 24px 16px; }
           .lg-header { margin-bottom: 26px; }
-          .lg-logo-m { height: 48px; }
+          .lg-logo-m { height: 72px; }
           .lg-brand-icon { height: 44px; width: 44px; border-radius: 10px; }
           .lg-brand-title { font-size: 26px; }
           .lg-brand-sub { font-size: 11px; white-space: normal; }

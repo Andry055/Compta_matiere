@@ -68,6 +68,11 @@
       "type": "relation",
       "relation": "manyToOne",
       "target": "api::direction.direction"
+    },
+    "mustChangePassword": {
+      "type": "boolean",
+      "default": false,
+      "configurable": false
     }
   }
 }

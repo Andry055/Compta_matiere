@@ -204,8 +204,7 @@ export function Users({ user }: { user: AppUser }) {
       !term ||
       user.username.toLowerCase().includes(term) ||
       user.email.toLowerCase().includes(term) ||
-      user.directionName.toLowerCase().includes(term) ||
-      user.serviceName.toLowerCase().includes(term);
+      user.directionName.toLowerCase().includes(term);
     const matchesRole = roleFilter === "Tous" || user.roleType === roleFilter;
     const matchesStatus = statusFilter === "Tous" || user.status === statusFilter;
     return matchesSearch && matchesRole && matchesStatus;
@@ -425,7 +424,6 @@ export function Users({ user }: { user: AppUser }) {
                           <Building2 className="h-3 w-3" />
                           {user.directionName}
                         </div>
-                        <div className="mt-1 text-muted-foreground">{user.serviceName}</div>
                       </div>
                     </td>
                     <td className="px-4 py-3">

@@ -1,0 +1,30 @@
+{
+  "kind": "collectionType",
+  "collectionName": "assistant_messages",
+  "info": {
+    "singularName": "assistant-message",
+    "pluralName": "assistant-messages",
+    "displayName": "Message assistant"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "role": {
+      "type": "enumeration",
+      "enum": ["user", "assistant"],
+      "required": true
+    },
+    "content": {
+      "type": "text",
+      "required": true
+    },
+    "conversation": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::assistant.assistant-conversation",
+      "inversedBy": "messages"
+    }
+  }
+}

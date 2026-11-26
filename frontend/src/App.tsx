@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react"
 import { clearStrapiSession, fetchNotificationsOutbox, fetchSessionRole, getStrapiJwt } from "./lib/api"
 import { mapStrapiUser } from "./lib/session"
 import { DashboardLayout } from "./components/DashboardLayout"
+import { AiAssistant } from "./components/AiAssistant"
 import { StaffDashboardLayout } from "./components/StaffDashboardLayout"
 import { LoginScreen } from "./components/LoginScreen"
 import { AuthGuard } from "./components/AuthGuard"
@@ -637,7 +638,16 @@ export default function App() {
   const handleLogin = (user: User) => {
     setCurrentUser(user)
     setAuthError(null)
-    
+
+    // Nouvelle connexion : on efface seulement le report de la visite. Le
+    // lancement automatique est décidé par le serveur (`aide_auto_faite`) :
+    // il n'a lieu qu'une fois dans la vie du compte.
+    try {
+      sessionStorage.removeItem('cm_aide_reportee')
+    } catch {
+      /* navigation privée : le serveur reste l'autorité */
+    }
+
     // Store user and login timestamp
     localStorage.setItem('currentUser', JSON.stringify(user))
     localStorage.setItem('loginTime', Date.now().toString())
@@ -714,6 +724,11 @@ export default function App() {
         ) : (
           <DashboardLayout user={currentUser} onLogout={handleLogout} notificationVersion={notificationVersion} />
         )}
+        {/* Assistant IA : pop-up ouvert par le bouton de la barre supérieure.
+            Le nom et le rôle affichés sont ceux de la session courante ; le
+            backend recalcule lui-même le contexte (rôle + journal) pour le
+            prompt, sans faire confiance à ces valeurs. */}
+        <AiAssistant user={{ name: currentUser.name, role: currentUser.role || '' }} />
       </AuthGuard>
     </div>
   )

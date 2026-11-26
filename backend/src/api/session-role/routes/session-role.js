@@ -45,5 +45,16 @@ module.exports = {
       path: '/session/password',
       handler: 'session-role.changeOwnPassword',
     },
+    // Alias demandé par la spécification « première utilisation ».
+    {
+      method: 'POST',
+      path: '/mot-de-passe',
+      handler: 'session-role.changeOwnPassword',
+    },
+    {
+      method: 'POST',
+      path: '/session/password',
+      handler: 'session-role.changeOwnPassword',
+    },
   ],
 };

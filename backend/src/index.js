@@ -209,6 +209,15 @@ const APP_ROLES = [
 // `api::session.session-role.role` — et un 403 pour tout le monde.
 // */
 const SESSION_ROLE_ACTION = 'api::session-role.session-role.role';
+// Visite guidée de première utilisation : lecture des boutons restants,
+// enregistrement d'un bouton vu et réinitialisation (« Revoir la visite »).
+// Le contrôleur re-vérifie le rôle et valide l'identifiant du bouton.
+const AIDE_ACTIONS = [
+  'api::aide.aide.restante',
+  'api::aide.aide.vu',
+  'api::aide.aide.autoVue',
+  'api::aide.aide.reinitialiser',
+];
 const SESSION_USERS_ACTION = 'api::session-role.session-role.users';
 // Création et modification d'un compte : réservées à l'administrateur.
 const SESSION_USERS_WRITE_ACTIONS = [
@@ -595,6 +604,20 @@ const ROLES_NOTIFICATION_OUTBOX = [
 ];
 
 // ---------------------------------------------------------------------------
+// Assistant IA : chat et historique des conversations. Réservé aux profils
+// connectés — aucune route publique. Les conversations sont filtrées par
+// utilisateur dans le contrôleur.
+// ---------------------------------------------------------------------------
+const ASSISTANT_ACTIONS = [
+  'api::assistant.assistant.chat',
+  'api::assistant.assistant.aides',
+  'api::assistant.assistant.suggestions',
+  'api::assistant.assistant.conversations',
+  'api::assistant.assistant.conversation',
+  'api::assistant.assistant.supprimerConversation',
+];
+
+// ---------------------------------------------------------------------------
 // Réception physique : création de réception et de lignes de réception.
 // Réservée au rôle « depositaire » (contrôle aussi dans le contrôleur).
 // ---------------------------------------------------------------------------
@@ -798,6 +821,18 @@ async function ensureAuthSetup(strapi) {
         data: { action: actionUpdateDirection, role: roles.admin.id },
       });
       accordees.add(cleUpdateDirection);
+    }
+  }
+
+  // 2ter) Visite guidée : les trois routes sont ouvertes à tous les profils
+  // connectés. Le filtrage par rôle est fait dans le contrôleur à partir du
+  // rôle réellement lu en base.
+  for (const role of [...targetRoles, roles.admin].filter(Boolean)) {
+    for (const action of AIDE_ACTIONS) {
+      const cle = `${role.type}:${action}`;
+      if (accordees.has(cle)) continue;
+      await permQuery.create({ data: { action, role: role.id } });
+      accordees.add(cle);
     }
   }
 
@@ -1263,6 +1298,29 @@ async function ensureAuthSetup(strapi) {
     }
   }
 
+  // 2quatorze bis) Assistant IA : ouvert à tous les profils connectés
+  // (rôles métier + admin applicatif). Le contrôleur filtre les conversations
+  // par utilisateur, aucune donnée d'autrui n'est accessible.
+  for (const type of ROLES_NOTIFICATION_OUTBOX) {
+    const role = roles[type];
+    if (!role) continue;
+    for (const action of ASSISTANT_ACTIONS) {
+      const cle = `${role.type}:${action}`;
+      if (accordees.has(cle)) continue;
+      await permQuery.create({ data: { action, role: role.id } });
+      accordees.add(cle);
+    }
+  }
+  if (roles.admin) {
+    for (const action of ASSISTANT_ACTIONS) {
+      const cle = `admin:${action}`;
+      if (!accordees.has(cle)) {
+        await permQuery.create({ data: { action, role: roles.admin.id } });
+        accordees.add(cle);
+      }
+    }
+  }
+
   // 2douzaines bis) Réception physique : accordée au Dépositaire (et à l'admin
   // applicatif) pour create/find/findOne sur les réceptions et create sur les
   // lignes de réception.
@@ -1544,6 +1602,468 @@ async function ensureParametresSysteme(strapi) {
   strapi.log.info('[parametres] Paramètres système initialisés.');
 }
 
+// ---------------------------------------------------------------------------
+// Explications d'action affichées dans les pop-ups d'aide (guide IA).
+//
+// Chaque entrée est identifiée par un `code` stable utilisé par le frontend.
+// `roles` limite l'explication aux rôles concernés ; `*` la rend visible pour
+// tous. Le seed est idempotent et met à jour le contenu à chaque démarrage.
+// ---------------------------------------------------------------------------
+const AIDE_ACTIONS_SEED = [
+  {
+    code: 'stock.consulter',
+    titre: 'Consulter la fiche de stock',
+    module: 'Équipements',
+    roles: ['*'],
+    ordre: 10,
+    description:
+      'La fiche de stock présente la désignation, la catégorie, la quantité disponible et les photos de référence du matériel.',
+    etapes: [
+      'Ouvrez le menu « Équipements » ou « Matériels ».',
+      'Recherchez le matériel par désignation, catégorie ou nomenclature.',
+      'Cliquez sur la fiche pour consulter le stock et les mouvements associés.',
+    ],
+  },
+  {
+    code: 'demande.creer',
+    titre: 'Créer une demande de matériel',
+    module: 'Demandes',
+    roles: ['demandeur'],
+    ordre: 20,
+    description:
+      'Une demande exprime un besoin en matériel. Elle est ensuite examinée par le dépositaire, qui l’approuve ou la rejette.',
+    etapes: [
+      'Ouvrez « Mes demandes » puis cliquez sur « Nouvelle demande ».',
+      'Choisissez la direction, le service et le matériel souhaité.',
+      'Renseignez les quantités et le justificatif, puis envoyez la demande.',
+      'Suivez son statut dans la liste : en attente, approuvée, rejetée ou sortie effectuée.',
+    ],
+  },
+  {
+    code: 'demande.approuver',
+    titre: 'Approuver une demande',
+    module: 'Demandes',
+    roles: ['depositaire'],
+    ordre: 30,
+    description:
+      'L’approbation confirme les quantités accordées au demandeur et prépare la création de l’ordre de sortie.',
+    etapes: [
+      'Ouvrez « Demandes à traiter ».',
+      'Vérifiez la disponibilité du stock et ajustez les quantités si nécessaire.',
+      'Cliquez sur « Approuver » : la demande passe en attente d’ordre de sortie.',
+    ],
+  },
+  {
+    code: 'demande.rejeter',
+    titre: 'Rejeter une demande',
+    module: 'Demandes',
+    roles: ['depositaire'],
+    ordre: 40,
+    description:
+      'Le rejet clôt la demande. Un motif est obligatoire afin que le demandeur comprenne la décision.',
+    etapes: [
+      'Ouvrez « Demandes à traiter » et sélectionnez la demande.',
+      'Cliquez sur « Rejeter ».',
+      'Saisissez le motif du rejet puis confirmez.',
+    ],
+  },
+  {
+    code: 'ordre.creer',
+    titre: 'Créer un ordre de sortie',
+    module: 'Sorties',
+    roles: ['depositaire'],
+    ordre: 50,
+    description:
+      'L’ordre de sortie matérialise la sortie du matériel depuis une demande approuvée. Il suit ensuite un circuit de trois signatures.',
+    etapes: [
+      'Depuis une demande approuvée, cliquez sur « Créer l’ordre de sortie ».',
+      'Vérifiez le demandeur, la direction et les lignes de matériel.',
+      'Validez : l’ordre entre dans le circuit de signature.',
+    ],
+  },
+  {
+    code: 'sortie.signer.magasinier',
+    titre: 'Préparer et signer une sortie (1/3)',
+    module: 'Sorties',
+    roles: ['magasinier'],
+    ordre: 60,
+    description:
+      'Le magasinier contrôle le matériel, prépare l’ordre et pose la première signature.',
+    etapes: [
+      'Ouvrez l’espace magasinier puis l’ordre à préparer.',
+      'Contrôlez l’état des lignes (neuf, bon, moyen, défaillant) et ajoutez les observations.',
+      'Signez : l’ordre passe au dépositaire pour la signature 2/3.',
+    ],
+  },
+  {
+    code: 'sortie.signer.depositaire',
+    titre: 'Signer un ordre de sortie (2/3)',
+    module: 'Sorties',
+    roles: ['depositaire'],
+    ordre: 70,
+    description:
+      'La signature du dépositaire confirme la préparation et transmet l’ordre au chef logistique.',
+    etapes: [
+      'Ouvrez les ordres en attente de votre signature.',
+      'Relisez les contrôles du magasinier et les quantités.',
+      'Signez : l’ordre part à l’autorisation logistique.',
+    ],
+  },
+  {
+    code: 'sortie.autoriser',
+    titre: 'Autoriser une sortie (3/3)',
+    module: 'Sorties',
+    roles: ['logistique'],
+    ordre: 80,
+    description:
+      'L’autorisation logistique est la dernière signature. Elle déclenche le débit du stock et l’inscription au journal comptable.',
+    etapes: [
+      'Ouvrez « Ordres à autoriser ».',
+      'Vérifiez l’ordre et ses signatures précédentes.',
+      'Cliquez sur « Autoriser » : le stock est débité et la remise peut être enregistrée.',
+    ],
+  },
+  {
+    code: 'sortie.remise',
+    titre: 'Remettre le matériel au détenteur',
+    module: 'Distribution',
+    roles: ['magasinier', 'depositaire'],
+    ordre: 90,
+    description:
+      'La remise enregistre qui a réellement reçu le matériel et à quelle date. Elle ne modifie pas le stock, déjà débité.',
+    etapes: [
+      'Ouvrez la distribution et sélectionnez l’ordre autorisé.',
+      'Saisissez le détenteur (ou son mandataire) et la date de remise.',
+      'Confirmez : le bon de remise peut être imprimé.',
+    ],
+  },
+  {
+    code: 'entree.controler',
+    titre: 'Contrôler et signer une entrée',
+    module: 'Entrées',
+    roles: ['magasinier'],
+    ordre: 100,
+    description:
+      'Le magasinier vérifie le matériel reçu, saisit son état et rattache les photos de contrôle.',
+    etapes: [
+      'Ouvrez « Arrivée matériel » et sélectionnez la pièce à contrôler.',
+      'Vérifiez les quantités, l’état et les pièces justificatives.',
+      'Ajoutez des photos si nécessaire puis signez la réception.',
+    ],
+  },
+  {
+    code: 'entree.valider',
+    titre: 'Valider une entrée (3 signatures)',
+    module: 'Entrées',
+    roles: ['depositaire'],
+    ordre: 110,
+    description:
+      'Une entrée est validée après les signatures du dépositaire et des deux chefs de service.',
+    etapes: [
+      'Ouvrez la fiche d’entrée en attente.',
+      'Contrôlez les lignes et les observations du magasinier.',
+      'Signez votre étape : les signatures suivantes restent visibles dans le circuit.',
+    ],
+  },
+  {
+    code: 'transfert.creer',
+    titre: 'Créer un transfert',
+    module: 'Transferts',
+    roles: ['demandeur', 'depositaire', 'magasinier', 'logistique', 'comptable'],
+    ordre: 120,
+    description:
+      'Un transfert déplace du matériel entre directions. Il suit un circuit de signatures avant validation.',
+    etapes: [
+      'Ouvrez « Transferts » puis « Nouveau transfert ».',
+      'Choisissez la direction de destination et les matériels.',
+      'Validez la création : le transfert attend les signatures prévues.',
+    ],
+  },
+  {
+    code: 'transfert.valider',
+    titre: 'Valider un transfert',
+    module: 'Transferts',
+    roles: ['logistique'],
+    ordre: 130,
+    description:
+      'La validation logistique clôt le transfert et le rend visible dans la direction de destination.',
+    etapes: [
+      'Ouvrez le transfert en attente de validation.',
+      'Vérifiez les signatures déjà posées.',
+      'Signez pour valider le transfert.',
+    ],
+  },
+  {
+    code: 'reception.physique',
+    titre: 'Confirmer une réception physique',
+    module: 'Réception physique',
+    roles: ['demandeur', 'depositaire'],
+    ordre: 140,
+    description:
+      'La réception physique confirme que la direction a bien reçu le matériel d’une sortie.',
+    etapes: [
+      'Ouvrez « Réception physique » et sélectionnez la sortie concernée.',
+      'Vérifiez les lignes reçues et signalez les écarts éventuels.',
+      'Confirmez la réception : le demandeur et le dépositaire sont notifiés.',
+    ],
+  },
+  {
+    code: 'journal.exporter',
+    titre: 'Exporter le journal comptable',
+    module: 'Journal',
+    roles: ['depositaire', 'magasinier', 'logistique', 'comptable', 'admin'],
+    ordre: 150,
+    description:
+      'L’export produit le journal officiel au format PDF ou Excel, à partir des mouvements enregistrés en base.',
+    etapes: [
+      'Ouvrez « Journal ».',
+      'Filtrez la période ou le type de mouvement si besoin.',
+      'Cliquez sur « Exporter PDF » ou « Exporter Excel ».',
+    ],
+  },
+  {
+    code: 'rapport.consulter',
+    titre: 'Consulter les rapports et la reddition',
+    module: 'Rapports',
+    roles: ['depositaire', 'logistique', 'comptable', 'admin'],
+    ordre: 160,
+    description:
+      'Les rapports présentent l’inventaire, l’état appréciatif, le grand-livre et le bordereau de la période.',
+    etapes: [
+      'Ouvrez « Rapports » ou « Reddition de compte ».',
+      'Choisissez la période et le type de rapport.',
+      'Consultez le rapport ou exportez-le.',
+    ],
+  },
+  {
+    code: 'utilisateur.creer',
+    titre: 'Créer un compte utilisateur',
+    module: 'Administration',
+    roles: ['admin'],
+    ordre: 170,
+    description:
+      'La création d’un compte attribue un rôle, une direction et un statut à un nouvel utilisateur.',
+    etapes: [
+      'Ouvrez « Utilisateurs » puis cliquez sur « Ajouter un utilisateur ».',
+      'Renseignez le nom, l’email, le rôle et la direction.',
+      'Définissez le mot de passe initial et le statut, puis validez.',
+    ],
+  },
+  {
+    code: 'parametres.modifier',
+    titre: 'Modifier les paramètres système',
+    module: 'Paramètres',
+    roles: ['admin'],
+    ordre: 180,
+    description:
+      'Les paramètres système contrôlent le thème, la sécurité, les notifications et les seuils d’alerte.',
+    etapes: [
+      'Ouvrez « Paramètres ».',
+      'Modifiez les valeurs souhaitées (thème, seuil d’alerte, notifications…).',
+      'Enregistrez : les valeurs sont persistées en base.',
+    ],
+  },
+];
+
+async function ensureAidesActions(strapi) {
+  const query = strapi.db.query('api::assistant.action-aide');
+  let crees = 0;
+  let maj = 0;
+  for (const aide of AIDE_ACTIONS_SEED) {
+    const existant = await query.findOne({ where: { code: aide.code } });
+    if (existant) {
+      await query.update({ where: { id: existant.id }, data: aide });
+      maj += 1;
+    } else {
+      await query.create({ data: aide });
+      crees += 1;
+    }
+  }
+  if (crees > 0 || maj > 0) {
+    strapi.log.info(
+      `[assistant] Explications d'action : ${crees} créée(s), ${maj} mise(s) à jour.`
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Suggestions affichées dans le pop-up IA, filtrées par rôle.
+// `libelle` est le texte court du bouton ; `prompt` est la question envoyée
+// au modèle. Le seed est idempotent (clé : libelle + rôle principal).
+// ---------------------------------------------------------------------------
+const SUGGESTIONS_GUIDE_SEED = [
+  {
+    libelle: 'Le circuit d’une sortie',
+    prompt:
+      'Explique-moi le circuit complet d’une sortie de matériel, étape par étape, et qui signe à chaque étape.',
+    roles: ['*'],
+    ordre: 10,
+  },
+  {
+    libelle: 'Où voir la fiche de stock ?',
+    prompt:
+      'Où puis-je consulter la fiche de stock d’un matériel et que contient-elle ?',
+    roles: ['*'],
+    ordre: 20,
+  },
+  {
+    libelle: 'Créer une demande',
+    prompt:
+      'Comment créer une demande de matériel, étape par étape ? Quels champs dois-je renseigner ?',
+    roles: ['demandeur'],
+    ordre: 30,
+  },
+  {
+    libelle: 'Suivre mes demandes',
+    prompt:
+      'Où puis-je suivre l’état de mes demandes, de mes sorties et de mes mouvements ?',
+    roles: ['demandeur'],
+    ordre: 40,
+  },
+  {
+    libelle: 'Créer un transfert',
+    prompt:
+      'Comment créer un transfert de matériel vers une autre direction, et quelles signatures sont nécessaires ?',
+    roles: ['demandeur'],
+    ordre: 50,
+  },
+  {
+    libelle: 'Réception physique',
+    prompt:
+      'Comment confirmer la réception physique du matériel dans ma direction ?',
+    roles: ['demandeur'],
+    ordre: 60,
+  },
+  {
+    libelle: 'Approuver une demande',
+    prompt:
+      'Comment approuver ou rejeter une demande, et comment ajuster les quantités accordées ?',
+    roles: ['depositaire'],
+    ordre: 70,
+  },
+  {
+    libelle: 'Créer un ordre de sortie',
+    prompt:
+      'Comment créer un ordre de sortie à partir d’une demande approuvée ?',
+    roles: ['depositaire'],
+    ordre: 80,
+  },
+  {
+    libelle: 'Validation d’une entrée',
+    prompt:
+      'Quelles sont les étapes et les signatures de la validation d’une entrée de matériel ?',
+    roles: ['depositaire'],
+    ordre: 90,
+  },
+  {
+    libelle: 'Journal et rapports',
+    prompt:
+      'Comment consulter le journal, les rapports et la reddition de compte de ma direction ?',
+    roles: ['depositaire'],
+    ordre: 100,
+  },
+  {
+    libelle: 'Préparer une sortie',
+    prompt:
+      'Comment préparer et signer une sortie à l’étape 1/3 (magasinier) ?',
+    roles: ['magasinier'],
+    ordre: 110,
+  },
+  {
+    libelle: 'Contrôler une entrée',
+    prompt:
+      'Comment contrôler le matériel reçu et signer une entrée ?',
+    roles: ['magasinier'],
+    ordre: 120,
+  },
+  {
+    libelle: 'Remise au détenteur',
+    prompt:
+      'Comment enregistrer la remise du matériel au détenteur après autorisation ?',
+    roles: ['magasinier', 'depositaire'],
+    ordre: 130,
+  },
+  {
+    libelle: 'Autoriser une sortie',
+    prompt:
+      'Comment autoriser une sortie à l’étape 3/3 et déclencher le débit du stock ?',
+    roles: ['logistique'],
+    ordre: 140,
+  },
+  {
+    libelle: 'Valider un transfert',
+    prompt:
+      'Comment valider un transfert en tant que chef logistique ?',
+    roles: ['logistique'],
+    ordre: 150,
+  },
+  {
+    libelle: 'Exporter le journal',
+    prompt:
+      'Comment exporter le journal comptable en PDF ou en Excel ?',
+    roles: ['comptable'],
+    ordre: 160,
+  },
+  {
+    libelle: 'Reddition de compte',
+    prompt:
+      'Que contient la reddition de compte et comment la consulter ?',
+    roles: ['comptable'],
+    ordre: 170,
+  },
+  {
+    libelle: 'Grand-livre et inventaire',
+    prompt:
+      'Où consulter le grand-livre, l’inventaire et l’état appréciatif ?',
+    roles: ['comptable'],
+    ordre: 180,
+  },
+  {
+    libelle: 'Créer un utilisateur',
+    prompt:
+      'Comment créer un compte utilisateur et lui attribuer un rôle et une direction ?',
+    roles: ['admin'],
+    ordre: 190,
+  },
+  {
+    libelle: 'Rôles et permissions',
+    prompt:
+      'Que peut faire chaque rôle dans ComptaMatière ? Explique-moi les permissions.',
+    roles: ['admin'],
+    ordre: 200,
+  },
+  {
+    libelle: 'Journal global',
+    prompt:
+      'Où consulter les actions et le journal de tous les utilisateurs ?',
+    roles: ['admin'],
+    ordre: 210,
+  },
+];
+
+async function ensureSuggestionsGuide(strapi) {
+  const query = strapi.db.query('api::assistant.assistant-suggestion');
+  let crees = 0;
+  let maj = 0;
+  for (const suggestion of SUGGESTIONS_GUIDE_SEED) {
+    const existant = await query.findOne({
+      where: { libelle: suggestion.libelle },
+    });
+    if (existant) {
+      await query.update({ where: { id: existant.id }, data: suggestion });
+      maj += 1;
+    } else {
+      await query.create({ data: suggestion });
+      crees += 1;
+    }
+  }
+  if (crees > 0 || maj > 0) {
+    strapi.log.info(
+      `[assistant] Suggestions du guide : ${crees} créée(s), ${maj} mise(s) à jour.`
+    );
+  }
+}
+
 module.exports = {
   /**
    * An asynchronous register function that runs before
@@ -1597,9 +2117,30 @@ module.exports = {
       strapi.log.error(`[seed-materiels] Échec : ${err.message}`);
     }
     try {
+      await ensureAidesActions(strapi);
+    } catch (err) {
+      strapi.log.error(`[assistant] Échec du seed des explications d'action : ${err.message}`);
+    }
+    try {
+      await ensureSuggestionsGuide(strapi);
+    } catch (err) {
+      strapi.log.error(`[assistant] Échec du seed des suggestions du guide : ${err.message}`);
+    }
+    try {
       await ensureMouvementsEntrees(strapi);
     } catch (err) {
       strapi.log.error(`[mouvements] Échec de la reprise : ${err.message}`);
+    }
+
+    // Colonne `mdp_change` + index d'unicité de `aide_vue` : tables créées par
+    // la synchronisation de schéma Strapi, complétées ici de façon idempotente.
+    try {
+      const migrationPremiereUtilisation = require('../database/migrations/20261126100000_premiere-utilisation');
+      await migrationPremiereUtilisation.up(strapi.db.connection);
+      const migrationAutoUneFois = require('../database/migrations/20261127100000_visite-auto-une-seule-fois');
+      await migrationAutoUneFois.up(strapi.db.connection);
+    } catch (err) {
+      strapi.log.error(`[aide] Échec de la migration : ${err.message}`);
     }
 
     // Garantit que les colonnes utilisées par le SQL BRUT du distributeur

@@ -1,0 +1,38 @@
+{
+  "kind": "collectionType",
+  "collectionName": "assistant_conversations",
+  "info": {
+    "singularName": "assistant-conversation",
+    "pluralName": "assistant-conversations",
+    "displayName": "Conversation assistant"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "title": {
+      "type": "string"
+    },
+    "user_name": {
+      "type": "string"
+    },
+    "user_role": {
+      "type": "string"
+    },
+    "contexte": {
+      "type": "json"
+    },
+    "user": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "plugin::users-permissions.user"
+    },
+    "messages": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::assistant.assistant-message",
+      "mappedBy": "conversation"
+    }
+  }
+}

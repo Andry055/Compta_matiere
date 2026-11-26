@@ -38,6 +38,7 @@ const {
 // Définition unique du « jour » métier : le fuseau applicatif (Madagascar),
 // indépendant de la configuration du serveur.
 const { dateDuJour } = require('../../../utils/horloge');
+const { journaliser } = require('../../../utils/audit');
 // Création d'un ordre de sortie : logique PARTAGÉE avec la voie
 // « depuis une demande approuvée » (utils/creationSortie.js). Un seul chemin
 // de création : mêmes contrôles, même transaction, mêmes messages.
@@ -724,6 +725,17 @@ module.exports = guardedCoreController(createCoreController, SORTIE_UID, {
       app.log.warn(`[sortie] Échec de la notification 'ordre_sortie_autorise' à la création : ${e.message}`);
     }
 
+    await journaliser(app, {
+      userId: user.id,
+      role: code,
+      action: 'sortie_creee',
+      objet: sortieComplete && sortieComplete.documentId,
+      details: {
+        reference: sortieComplete && sortieComplete.reference,
+        statut: sortieComplete && sortieComplete.statut,
+      },
+    });
+
     ctx.status = 201;
     return { data: sortieComplete };
   },
@@ -1039,6 +1051,14 @@ module.exports = guardedCoreController(createCoreController, SORTIE_UID, {
       signataire
     );
 
+    await journaliser(app, {
+      userId: user.id,
+      role: code,
+      action: 'sortie_signee',
+      objet: documentId,
+      details: { signature: roleKey },
+    });
+
     return {
       data: apres,
       meta: {
@@ -1172,6 +1192,14 @@ module.exports = guardedCoreController(createCoreController, SORTIE_UID, {
       motif,
       nomUtilisateur(user)
     );
+
+    await journaliser(app, {
+      userId: user.id,
+      role: (await getRoleCode(app, user.id)).toLowerCase(),
+      action: 'sortie_rejetee',
+      objet: documentId,
+      details: { motif },
+    });
 
     return { data: finale };
   },

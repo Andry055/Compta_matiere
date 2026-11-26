@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import type { User } from "../App";
+import { AideAction } from "./AideAction";
 import {
   DemandeRecord,
   LigneDecision,
@@ -535,6 +536,7 @@ export function DecisionRequests({
         <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-border">
           <button
             type="button"
+            data-guide="demande-approuver"
             disabled={occupée}
             onClick={() => approuver(demande)}
             className="flex items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-60"
@@ -548,6 +550,7 @@ export function DecisionRequests({
           </button>
           <button
             type="button"
+            data-guide="demande-rejeter"
             disabled={occupée}
             onClick={() => {
               setRejetEnCours(
@@ -560,6 +563,10 @@ export function DecisionRequests({
             <X className="h-3.5 w-3.5" />
             Rejeter
           </button>
+          <div className="ml-auto flex items-center gap-1.5">
+            <AideAction code="demande.approuver" />
+            <AideAction code="demande.rejeter" />
+          </div>
         </div>
         )}
 
@@ -736,6 +743,7 @@ export function DecisionRequests({
         ) : estAdmin ? null : (
           <button
             type="button"
+            data-guide="ordre-creer"
             disabled={occupe}
             onClick={() => creerOrdre(demande)}
             className="flex w-full items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-sm text-primary-foreground disabled:opacity-60"

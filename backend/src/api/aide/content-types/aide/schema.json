@@ -1,0 +1,29 @@
+{
+  "kind": "collectionType",
+  "collectionName": "aide_vue",
+  "info": {
+    "singularName": "aide",
+    "pluralName": "aides",
+    "displayName": "Aide vue",
+    "description": "Boutons de la visite guidée déjà expliqués à un utilisateur."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "user_id": {
+      "type": "integer",
+      "required": true,
+      "private": true
+    },
+    "bouton": {
+      "type": "string",
+      "required": true,
+      "maxLength": 50
+    },
+    "vu_le": {
+      "type": "datetime"
+    }
+  }
+}

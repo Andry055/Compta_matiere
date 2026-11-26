@@ -560,6 +560,7 @@ export function ListeOrdresSortie({
                             <Button
                               size="sm"
                               variant="outline"
+                              data-guide="sortie-remise"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setRemiseOuverte(remiseOuverte === sortie.id ? null : sortie.id);

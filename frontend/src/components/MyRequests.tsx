@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { AideAction } from "./AideAction";
 import {
   Clipboard,
   Plus,
@@ -557,11 +558,13 @@ export function MyRequests({
         </div>
         <button
           onClick={openForm}
+          data-guide="demande-creer"
           className="inline-flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors text-sm"
         >
           <Plus className="h-4 w-4" />
           Nouvelle demande
         </button>
+        <AideAction code="demande.creer" />
       </div>
 
       {/* Bandeau rôle */}

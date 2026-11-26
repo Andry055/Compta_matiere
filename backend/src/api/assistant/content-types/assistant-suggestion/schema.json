@@ -1,0 +1,30 @@
+{
+  "kind": "collectionType",
+  "collectionName": "assistant_suggestions",
+  "info": {
+    "singularName": "assistant-suggestion",
+    "pluralName": "assistant-suggestions",
+    "displayName": "Suggestion du guide IA"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "libelle": {
+      "type": "string",
+      "required": true
+    },
+    "prompt": {
+      "type": "text",
+      "required": true
+    },
+    "roles": {
+      "type": "json"
+    },
+    "ordre": {
+      "type": "integer",
+      "default": 0
+    }
+  }
+}

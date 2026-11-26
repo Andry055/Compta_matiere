@@ -73,6 +73,18 @@
       "type": "boolean",
       "default": false,
       "configurable": false
+    },
+    "mdp_change": {
+      "type": "boolean",
+      "default": false,
+      "private": true,
+      "configurable": false
+    },
+    "aide_auto_faite": {
+      "type": "boolean",
+      "default": false,
+      "private": true,
+      "configurable": false
     }
   }
 }

@@ -19,13 +19,15 @@ import { Settings } from "./Settings"
 import { ThemeToggle } from "./ThemeToggle"
 import { NotificationBell } from "./NotificationBell"
 import { BoutonDeconnexion } from "./BoutonDeconnexion"
-import { Menu, X } from "lucide-react"
+import { Menu, Sparkles, X } from "lucide-react"
 import logo from "../../assets/logo.png"
 import { useState, useEffect } from "react"
 import { User } from "../App"
+import { EVENEMENT_OUVRIR_ASSISTANT } from "../lib/assistant"
 import { fetchDemandesDetail, type DemandeRecord } from "../lib/demandes"
 import { ROLES_CONFIG, AppRole } from "../types/roles"
 import { ErrorBoundary } from "./ErrorBoundary"
+import { VisiteGuidee } from "./VisiteGuidee"
 import { sortiesActionsStore } from "../lib/sortiesActionsStore"
 
 interface DashboardLayoutProps {
@@ -343,6 +345,7 @@ export function DashboardLayout({ user, onLogout, notificationVersion = 0 }: Das
                   setSidebarOpen(!sidebarOpen)
                 }
               }}
+              data-guide="menu"
               className="cm-btn-ghost inline-flex items-center justify-center h-9 w-9 rounded-lg transition-colors"
             >
               {isMobile && mobileMenuOpen ? (
@@ -393,31 +396,56 @@ export function DashboardLayout({ user, onLogout, notificationVersion = 0 }: Das
               className="hidden md:block h-7 w-px shrink-0 bg-border/70"
             />
 
+            {/* Assistant IA : ouvre le panneau conversationnel, disponible sur
+                toutes les pages. Le contexte (nom, rôle, actions) est recalculé
+                côté serveur à chaque message. */}
+            <button
+              type="button"
+              onClick={() =>
+                window.dispatchEvent(new Event(EVENEMENT_OUVRIR_ASSISTANT))
+              }
+              data-guide="assistant"
+              className="cm-btn-ghost inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-2.5 transition-colors"
+              title="Ouvrir l'assistant IA"
+              aria-label="Ouvrir l'assistant IA"
+            >
+              <Sparkles className="h-4 w-4" />
+              <span className="hidden lg:inline text-xs font-medium">
+                Assistant
+              </span>
+            </button>
+
             {/* Notifications : actions en attente du rôle + informations. Un clic sur une
                 notification de réception ouvre la pièce dans Arrivée Matériel ; une
                 notification de sortie acceptée (dépositaire) ouvre Distribution ; une
                 notification de préparation/autorisation (magasinier/logistique) ouvre
                 Distribution avec rafraîchissement temps réel ; une notification
                 « nouvelle demande » ouvre la demande concernée. */}
-            <NotificationBell
-              user={user}
-              demandesEnAttente={demandesEnAttente}
-              version={notificationVersion}
-              onOpenEntree={handleOuvrirNotification}
-              onOpenSortie={handleOuvrirSortieNotification}
-              onOpenDemande={handleOuvrirDemande}
-              onOpenTransfert={(cible) => {
-                setTransfertCible(cible ?? null)
-                setActiveSection("transferts")
-              }}
-              onOpenDirection={() => setActiveSection("departments")}
-            />
+            <span className="inline-flex" data-guide="notifications">
+              <NotificationBell
+                user={user}
+                demandesEnAttente={demandesEnAttente}
+                version={notificationVersion}
+                onOpenEntree={handleOuvrirNotification}
+                onOpenSortie={handleOuvrirSortieNotification}
+                onOpenDemande={handleOuvrirDemande}
+                onOpenTransfert={(cible) => {
+                  setTransfertCible(cible ?? null)
+                  setActiveSection("transferts")
+                }}
+                onOpenDirection={() => setActiveSection("departments")}
+              />
+            </span>
 
             {/* Theme Toggle */}
-            <ThemeToggle />
+            <span className="inline-flex" data-guide="theme">
+              <ThemeToggle />
+            </span>
 
             {/* Logout : confirmation en pop-over sous l'icône */}
-            <BoutonDeconnexion onLogout={onLogout} />
+            <span className="inline-flex" data-guide="logout">
+              <BoutonDeconnexion onLogout={onLogout} />
+            </span>
           </div>
         </header>
 
@@ -451,6 +479,21 @@ export function DashboardLayout({ user, onLogout, notificationVersion = 0 }: Das
           </div>
         </footer>
       </div>
+
+      {/* Visite guidée : démarre seule après connexion / changement du mot de
+          passe temporaire, reprend sur les boutons restants. Le composant
+          ouvre le menu si le bouton à montrer est hors écran. */}
+      <VisiteGuidee
+        role={user.role}
+        onSectionChange={handleSectionChange}
+        onAfficherMenu={() => {
+          if (isMobile) setMobileMenuOpen(true)
+          else setSidebarOpen(true)
+        }}
+        onMasquerMenu={() => {
+          if (isMobile) setMobileMenuOpen(false)
+        }}
+      />
     </div>
   )
 }

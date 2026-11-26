@@ -156,8 +156,8 @@ export async function changeOwnPassword(
   newPassword: string
 ): Promise<{ ok: boolean; error?: string }> {
   try {
-    await api.put(
-      "/api/session/password",
+    await api.post(
+      "/api/mot-de-passe",
       { data: { currentPassword, password: newPassword, confirmPassword: newPassword } },
       { timeout: 10000 }
     );

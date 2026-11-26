@@ -1,0 +1,718 @@
+{
+  "version": 2,
+  "boutons": [
+    {
+      "id": "global-menu",
+      "label": "Ouvrir le menu",
+      "section": "global",
+      "emplacement": "entete",
+      "target": "menu",
+      "titre": "Bouton du menu",
+      "desc": "Ouvre ou ferme le menu de navigation.",
+      "what": "Le menu latéral affiche toutes les rubriques autorisées pour votre rôle. Sur téléphone, ce bouton ouvre le tiroir de navigation.",
+      "need": "Rien. Le menu se ferme aussi en cliquant sur une rubrique.",
+      "who": "Tous les utilisateurs connectés.",
+      "roles": [
+        "admin",
+        "depositaire",
+        "magasinier",
+        "logistique",
+        "comptable",
+        "demandeur"
+      ]
+    },
+    {
+      "id": "global-assistant",
+      "label": "Assistant IA",
+      "section": "global",
+      "emplacement": "entete",
+      "target": "assistant",
+      "titre": "Assistant et guide",
+      "desc": "Ouvre l'assistant, le guide des actions et la visite guidée.",
+      "what": "Vous pouvez poser une question, consulter le guide de toutes les actions et relancer cette visite guidée à tout moment.",
+      "need": "Aucune préparation. L'assistant tient compte de votre rôle et de vos dernières actions.",
+      "who": "Tous les utilisateurs connectés.",
+      "roles": [
+        "admin",
+        "depositaire",
+        "magasinier",
+        "logistique",
+        "comptable",
+        "demandeur"
+      ]
+    },
+    {
+      "id": "global-notifications",
+      "label": "Notifications",
+      "section": "global",
+      "emplacement": "entete",
+      "target": "notifications",
+      "titre": "Cloche de notifications",
+      "desc": "Affiche les actions qui attendent votre rôle et les informations reçues.",
+      "what": "La cloche signale les nouvelles demandes, préparations, autorisations, transferts et réceptions. Un clic ouvre la pièce ou l'écran concerné.",
+      "need": "Rien. Le compteur se met à jour à chaque action des autres utilisateurs.",
+      "who": "Tous les utilisateurs connectés.",
+      "roles": [
+        "admin",
+        "depositaire",
+        "magasinier",
+        "logistique",
+        "comptable",
+        "demandeur"
+      ]
+    },
+    {
+      "id": "global-theme",
+      "label": "Changer le thème",
+      "section": "global",
+      "emplacement": "entete",
+      "target": "theme",
+      "titre": "Thème clair ou sombre",
+      "desc": "Change l'apparence de l'application.",
+      "what": "Le bouton fait passer du thème clair au thème sombre, ou suit le réglage du système. Le choix est mémorisé.",
+      "need": "Rien. Le changement est immédiat.",
+      "who": "Tous les utilisateurs connectés.",
+      "roles": [
+        "admin",
+        "depositaire",
+        "magasinier",
+        "logistique",
+        "comptable",
+        "demandeur"
+      ]
+    },
+    {
+      "id": "global-deconnexion",
+      "label": "Se déconnecter",
+      "section": "global",
+      "emplacement": "entete",
+      "target": "logout",
+      "titre": "Déconnexion",
+      "desc": "Ferme votre session en toute sécurité.",
+      "what": "Une confirmation s'affiche avant de fermer la session. Vos données sont enregistrées et vous revenez à l'écran de connexion.",
+      "need": "Rien. Terminez vos saisies en cours avant de vous déconnecter.",
+      "who": "Tous les utilisateurs connectés.",
+      "roles": [
+        "admin",
+        "depositaire",
+        "magasinier",
+        "logistique",
+        "comptable",
+        "demandeur"
+      ]
+    },
+    {
+      "id": "entree-nouvelle",
+      "label": "Nouvelle entrée",
+      "section": "arrivee",
+      "emplacement": "menu",
+      "titre": "Nouvelle entrée de matériel",
+      "desc": "Enregistrer un matériel qui arrive au magasin.",
+      "what": "Vous saisissez le fournisseur, le bon de livraison et les articles reçus. La pièce démarre ensuite son circuit de contrôle et de signatures.",
+      "need": "Le bon de livraison, la facture si elle existe, et les quantités réellement reçues.",
+      "who": "Le magasinier, le dépositaire et le chef logistique.",
+      "roles": [
+        "magasinier",
+        "depositaire",
+        "logistique"
+      ]
+    },
+    {
+      "id": "sortie-nouvelle",
+      "label": "Nouvelle sortie",
+      "section": "distribution",
+      "emplacement": "menu",
+      "titre": "Nouvelle sortie de matériel",
+      "desc": "Préparer un ordre de sortie pour un service.",
+      "what": "Vous choisissez les articles et les quantités à remettre. L'ordre passe ensuite par les signatures prévues avant la remise au détenteur.",
+      "need": "La demande validée ou le justificatif, les articles disponibles en stock, et le nom de la personne qui reçoit.",
+      "who": "Le magasinier prépare, le dépositaire et le chef logistique signent.",
+      "roles": [
+        "magasinier",
+        "depositaire",
+        "logistique"
+      ]
+    },
+    {
+      "id": "inventaire-lancer",
+      "label": "Lancer l'inventaire",
+      "section": "equipment",
+      "emplacement": "menu",
+      "titre": "Inventaire du matériel",
+      "desc": "Comparer le stock théorique avec le stock réel.",
+      "what": "Vous consultez les fiches matériel et les quantités en base. L'écran sert à repérer les écarts et à préparer la clôture de l'inventaire.",
+      "need": "Les fiches matériel à jour et, pour le comptage physique, le temps nécessaire au magasin.",
+      "who": "Le magasinier, le dépositaire et le comptable.",
+      "roles": [
+        "magasinier",
+        "depositaire",
+        "comptable"
+      ]
+    },
+    {
+      "id": "mouvements-valider",
+      "label": "Valider les mouvements",
+      "section": "movements",
+      "emplacement": "menu",
+      "titre": "Validation des mouvements",
+      "desc": "Contrôler les entrées et les sorties enregistrées.",
+      "what": "Vous relisez les mouvements du journal : date, article, quantité et sens du mouvement. Une anomalie se signale au responsable du magasin.",
+      "need": "Les pièces justificatives correspondantes et le journal de comptabilité matière.",
+      "who": "Le comptable matière.",
+      "roles": [
+        "comptable"
+      ]
+    },
+    {
+      "id": "etat-stock-imprimer",
+      "label": "Imprimer l'état de stock",
+      "section": "reports",
+      "emplacement": "menu",
+      "titre": "État de stock",
+      "desc": "Produire l'état du stock pour le contrôle ou l'archivage.",
+      "what": "Vous choisissez le rapport, puis vous l'exportez en PDF ou en Excel. Le document reprend les quantités et les valeurs du stock.",
+      "need": "La période ou l'exercice à imprimer, et une imprimante si le document doit être signé.",
+      "who": "Le comptable, le dépositaire et le chef logistique.",
+      "roles": [
+        "comptable",
+        "depositaire",
+        "logistique"
+      ]
+    },
+    {
+      "id": "utilisateurs-gerer",
+      "label": "Gérer les utilisateurs",
+      "section": "users",
+      "emplacement": "menu",
+      "titre": "Gestion des utilisateurs",
+      "desc": "Créer un compte et lui donner un rôle.",
+      "what": "Vous créez le compte avec un mot de passe temporaire, puis vous choisissez le rôle et la direction. La personne devra changer son mot de passe à la première connexion.",
+      "need": "Le nom, l'email, le rôle et la direction de la personne.",
+      "who": "L'administrateur.",
+      "roles": [
+        "admin"
+      ]
+    },
+    {
+      "id": "parametres",
+      "label": "Paramètres",
+      "section": "settings",
+      "emplacement": "menu",
+      "titre": "Paramètres de l'application",
+      "desc": "Régler le thème et les options générales.",
+      "what": "Vous modifiez les réglages communs : thème, affichage et préférences enregistrées en base.",
+      "need": "Rien de particulier. Les changements sont enregistrés dès la validation.",
+      "who": "L'administrateur.",
+      "roles": [
+        "admin"
+      ]
+    },
+    {
+      "id": "demandes-decider",
+      "label": "Décider une demande",
+      "section": "requests",
+      "emplacement": "menu",
+      "titre": "Décision sur une demande",
+      "desc": "Approuver ou refuser une demande de matériel.",
+      "what": "Vous vérifiez le stock et les quantités demandées. Vous approuvez avec les quantités utiles, ou vous refusez avec un motif écrit.",
+      "need": "Le stock disponible et le motif en cas de refus.",
+      "who": "Le dépositaire comptable.",
+      "roles": [
+        "depositaire"
+      ]
+    },
+    {
+      "id": "sorties-signer",
+      "label": "Signer une sortie",
+      "section": "distribution",
+      "emplacement": "menu",
+      "titre": "Signature d'une sortie",
+      "desc": "Poser votre signature sur un ordre de sortie.",
+      "what": "Vous relisez les articles et les quantités. Votre signature fait avancer l'ordre vers la remise du matériel.",
+      "need": "Le matériel préparé et le nom de la personne qui le reçoit.",
+      "who": "Le dépositaire et le chef logistique, selon l'étape.",
+      "roles": [
+        "depositaire",
+        "logistique"
+      ]
+    },
+    {
+      "id": "transferts-valider",
+      "label": "Valider un transfert",
+      "section": "transferts",
+      "emplacement": "menu",
+      "titre": "Validation d'un transfert",
+      "desc": "Faire passer du matériel d'une direction à une autre.",
+      "what": "Vous vérifiez l'origine, la destination et les articles. Votre validation envoie le transfert à l'étape suivante.",
+      "need": "L'accord des deux directions et la liste exacte des articles.",
+      "who": "Le responsable du transfert (demandeur), le dépositaire et le chef logistique, selon l'étape.",
+      "roles": [
+        "logistique",
+        "depositaire",
+        "demandeur"
+      ]
+    },
+    {
+      "id": "demande-creer",
+      "label": "Créer une demande",
+      "section": "requests",
+      "emplacement": "menu",
+      "titre": "Création d'une demande",
+      "desc": "Demander du matériel pour votre service.",
+      "what": "Vous choisissez les articles et les quantités. Votre demande part ensuite au dépositaire pour décision.",
+      "need": "Le besoin réel, la quantité et l'accord de votre responsable si nécessaire.",
+      "who": "Le demandeur.",
+      "roles": [
+        "demandeur"
+      ]
+    },
+    {
+      "id": "sorties-suivre",
+      "label": "Suivre mes sorties",
+      "section": "exits",
+      "emplacement": "menu",
+      "titre": "Suivi des sorties",
+      "desc": "Voir où en sont vos demandes et vos sorties.",
+      "what": "Vous consultez les sorties de votre direction : demande, préparation, signatures et remise.",
+      "need": "Aucune saisie. L'écran se met à jour avec les actions des responsables.",
+      "who": "Le demandeur.",
+      "roles": [
+        "demandeur"
+      ]
+    },
+    {
+      "id": "receptions-suivre",
+      "label": "Mes réceptions",
+      "section": "entries",
+      "emplacement": "menu",
+      "titre": "Suivi des réceptions",
+      "desc": "Voir les entrées de votre direction.",
+      "what": "Vous consultez les réceptions enregistrées pour votre direction et leur état de validation.",
+      "need": "Aucune saisie. Les pièces sont contrôlées par le magasin et le dépositaire.",
+      "who": "Le demandeur.",
+      "roles": [
+        "demandeur"
+      ]
+    },
+    {
+      "id": "journal-consulter",
+      "label": "Journal comptable",
+      "section": "journal",
+      "emplacement": "menu",
+      "titre": "Journal comptable",
+      "desc": "Consulter le registre officiel des mouvements.",
+      "what": "Le journal rassemble les entrées, sorties et signatures avec leur date, leur référence et leur valorisation.",
+      "need": "Rien. Les filtres permettent de retrouver une pièce ou une période.",
+      "who": "Le dépositaire, le chef logistique, le comptable et l'administrateur.",
+      "roles": [
+        "depositaire",
+        "logistique",
+        "comptable",
+        "admin"
+      ]
+    },
+    {
+      "id": "journal-direction",
+      "label": "Mini-journal Direction",
+      "section": "journalDirection",
+      "emplacement": "menu",
+      "titre": "Mini-journal de ma direction",
+      "desc": "Suivre les arrivées et les sorties de sa direction.",
+      "what": "Cet écran présente uniquement les mouvements qui concernent votre direction, sans les données des autres directions.",
+      "need": "Rien. La liste se met à jour avec les mouvements enregistrés.",
+      "who": "Le demandeur.",
+      "roles": [
+        "demandeur"
+      ]
+    },
+    {
+      "id": "directions-consulter",
+      "label": "Directions et services",
+      "section": "departments",
+      "emplacement": "menu",
+      "titre": "Directions et services",
+      "desc": "Consulter l'organigramme des directions et des services.",
+      "what": "Vous retrouvez les directions, leurs services et les responsables. L'administrateur peut aussi créer une direction.",
+      "need": "Rien pour la consultation. La création est réservée à l'administrateur.",
+      "who": "Le dépositaire et l'administrateur.",
+      "roles": [
+        "depositaire",
+        "admin"
+      ]
+    },
+    {
+      "id": "action-stock-consulter",
+      "label": "Consulter une fiche de stock",
+      "section": "equipment",
+      "emplacement": "page",
+      "target": "stock-recherche",
+      "recherche": "Rechercher",
+      "titre": "Consulter le stock",
+      "desc": "Rechercher un matériel et lire sa fiche.",
+      "what": "La recherche filtre les fiches par désignation, catégorie ou nomenclature. La fiche affiche la quantité disponible, les photos et les mouvements.",
+      "need": "Le nom ou la catégorie du matériel recherché.",
+      "who": "Tous les rôles peuvent consulter le stock.",
+      "roles": [
+        "admin",
+        "depositaire",
+        "magasinier",
+        "logistique",
+        "comptable",
+        "demandeur"
+      ]
+    },
+    {
+      "id": "action-demande-creer",
+      "label": "Nouvelle demande",
+      "section": "requests",
+      "emplacement": "page",
+      "target": "demande-creer",
+      "recherche": "Nouvelle demande",
+      "titre": "Bouton Nouvelle demande",
+      "desc": "Ouvre le formulaire de demande de matériel.",
+      "what": "Vous renseignez la direction, le service, les articles et les quantités. La demande est ensuite envoyée au dépositaire.",
+      "need": "Le besoin, les quantités et le justificatif éventuel.",
+      "who": "Le demandeur.",
+      "roles": [
+        "demandeur"
+      ]
+    },
+    {
+      "id": "action-demande-approuver",
+      "label": "Approuver une demande",
+      "section": "requests",
+      "emplacement": "page",
+      "target": "demande-approuver",
+      "recherche": "Approuver",
+      "titre": "Bouton Approuver",
+      "desc": "Accorder tout ou partie d'une demande.",
+      "what": "Vous vérifiez le stock et ajustez les quantités accordées. La demande approuvée pourra devenir un ordre de sortie.",
+      "need": "Le stock disponible et les quantités réellement accordées.",
+      "who": "Le dépositaire comptable.",
+      "roles": [
+        "depositaire"
+      ]
+    },
+    {
+      "id": "action-demande-rejeter",
+      "label": "Rejeter une demande",
+      "section": "requests",
+      "emplacement": "page",
+      "target": "demande-rejeter",
+      "recherche": "Rejeter",
+      "titre": "Bouton Rejeter",
+      "desc": "Refuser une demande avec un motif.",
+      "what": "Le motif est obligatoire. Le demandeur le voit dans le suivi de sa demande, qui est alors clôturée.",
+      "need": "Un motif clair et écrit.",
+      "who": "Le dépositaire comptable.",
+      "roles": [
+        "depositaire"
+      ]
+    },
+    {
+      "id": "action-ordre-creer",
+      "label": "Créer l'ordre de sortie",
+      "section": "requests",
+      "emplacement": "page",
+      "target": "ordre-creer",
+      "recherche": "Créer l'ordre de sortie",
+      "titre": "Bouton Créer l'ordre de sortie",
+      "desc": "Transformer une demande approuvée en ordre de sortie.",
+      "what": "Le formulaire se préremplit avec la demande. Vous vérifiez les lignes puis vous lancez le circuit des trois signatures.",
+      "need": "Une demande approuvée et le stock disponible.",
+      "who": "Le dépositaire comptable.",
+      "roles": [
+        "depositaire"
+      ]
+    },
+    {
+      "id": "action-sortie-preparer",
+      "label": "Signer la préparation",
+      "section": "distribution",
+      "emplacement": "page",
+      "target": "sortie-preparer",
+      "recherche": "Signer (1/3)",
+      "titre": "Bouton Signer (1/3)",
+      "desc": "Contrôler le matériel et poser la première signature.",
+      "what": "Vous vérifiez l'état de chaque ligne et ajoutez vos observations. Votre signature envoie l'ordre au dépositaire.",
+      "need": "Le matériel préparé et l'état constaté de chaque ligne.",
+      "who": "Le magasinier.",
+      "roles": [
+        "magasinier"
+      ]
+    },
+    {
+      "id": "action-sortie-signer-depositaire",
+      "label": "Signer la sortie (2/3)",
+      "section": "distribution",
+      "emplacement": "page",
+      "target": "sortie-signer-depositaire",
+      "recherche": "Signer (2/3)",
+      "titre": "Bouton Signer (2/3)",
+      "desc": "Confirmer la préparation du magasinier.",
+      "what": "Vous relisez les contrôles et les quantités. Votre signature transmet l'ordre au chef logistique pour l'autorisation finale.",
+      "need": "La préparation du magasinier et les quantités vérifiées.",
+      "who": "Le dépositaire comptable.",
+      "roles": [
+        "depositaire"
+      ]
+    },
+    {
+      "id": "action-sortie-autoriser",
+      "label": "Autoriser la sortie (3/3)",
+      "section": "distribution",
+      "emplacement": "page",
+      "target": "sortie-autoriser",
+      "recherche": "Autoriser la sortie",
+      "titre": "Bouton Autoriser la sortie",
+      "desc": "Poser la signature finale et débiter le stock.",
+      "what": "L'autorisation logistique valide l'ordre, débite le stock et inscrit le mouvement au journal. Le matériel peut ensuite être remis.",
+      "need": "Les deux signatures précédentes et le stock disponible.",
+      "who": "Le chef logistique.",
+      "roles": [
+        "logistique"
+      ]
+    },
+    {
+      "id": "action-sortie-remise",
+      "label": "Remettre le matériel",
+      "section": "distribution",
+      "emplacement": "page",
+      "target": "sortie-remise",
+      "recherche": "Remettre",
+      "titre": "Bouton Remettre",
+      "desc": "Enregistrer la remise au détenteur.",
+      "what": "Vous saisissez le détenteur ou son mandataire et la date de remise. Le stock n'est pas modifié : il a déjà été débité à l'autorisation.",
+      "need": "Le nom du détenteur ou du mandataire et la date de remise.",
+      "who": "Le magasinier et le dépositaire.",
+      "roles": [
+        "magasinier",
+        "depositaire"
+      ]
+    },
+    {
+      "id": "action-entree-controler",
+      "label": "Contrôler la réception",
+      "section": "arrivee",
+      "emplacement": "page",
+      "target": "entree-controler",
+      "recherche": "Signer",
+      "titre": "Contrôle du magasinier",
+      "desc": "Vérifier le matériel reçu et signer la réception.",
+      "what": "Vous vérifiez les quantités, l'état et les pièces justificatives. Des photos peuvent être ajoutées avant votre signature.",
+      "need": "Le matériel reçu, le bon de livraison et les photos si nécessaire.",
+      "who": "Le magasinier.",
+      "roles": [
+        "magasinier"
+      ]
+    },
+    {
+      "id": "action-entree-valider",
+      "label": "Valider la réception",
+      "section": "arrivee",
+      "emplacement": "page",
+      "target": "entree-valider",
+      "recherche": "Signer la validation finale",
+      "titre": "Validation finale de l'entrée",
+      "desc": "Poser la dernière signature de la réception.",
+      "what": "Vous contrôlez les lignes et les observations du magasinier. La validation finale met le stock à jour.",
+      "need": "Les signatures précédentes et les lignes contrôlées.",
+      "who": "Le dépositaire comptable.",
+      "roles": [
+        "depositaire"
+      ]
+    },
+    {
+      "id": "action-transfert-creer",
+      "label": "Nouveau transfert",
+      "section": "transferts",
+      "emplacement": "page",
+      "target": "transfert-creer",
+      "recherche": "Nouveau transfert",
+      "titre": "Bouton Nouveau transfert",
+      "desc": "Déplacer du matériel entre directions.",
+      "what": "Vous choisissez la direction de destination et les articles. Le transfert suit ensuite ses signatures de validation.",
+      "need": "La direction de destination, les articles et les quantités.",
+      "who": "Les rôles métier, sauf l'administrateur en consultation.",
+      "roles": [
+        "demandeur",
+        "depositaire",
+        "magasinier",
+        "logistique",
+        "comptable"
+      ]
+    },
+    {
+      "id": "action-transfert-valider",
+      "label": "Valider le transfert",
+      "section": "transferts",
+      "emplacement": "page",
+      "target": "transfert-valider",
+      "recherche": "Valider",
+      "titre": "Validation du transfert",
+      "desc": "Poser la signature logistique du transfert.",
+      "what": "Vous vérifiez les signatures déjà posées. La validation rend le transfert visible dans la direction de destination.",
+      "need": "Le transfert en attente et les signatures précédentes.",
+      "who": "Le chef logistique.",
+      "roles": [
+        "logistique"
+      ]
+    },
+    {
+      "id": "action-reception-physique",
+      "label": "Confirmer une réception",
+      "section": "reception",
+      "emplacement": "page",
+      "target": "reception-physique",
+      "recherche": "Réception",
+      "titre": "Réception physique",
+      "desc": "Confirmer que la direction a bien reçu le matériel.",
+      "what": "Vous vérifiez les lignes reçues et signalez les écarts. La confirmation notifie le demandeur et le dépositaire.",
+      "need": "Le matériel reçu et les quantités réellement livrées.",
+      "who": "Le demandeur et le dépositaire.",
+      "roles": [
+        "demandeur",
+        "depositaire"
+      ]
+    },
+    {
+      "id": "action-journal-exporter",
+      "label": "Exporter le journal",
+      "section": "journal",
+      "emplacement": "page",
+      "target": "journal-exporter",
+      "recherche": "Exporter",
+      "titre": "Export du journal comptable",
+      "desc": "Produire le registre officiel en PDF ou Excel.",
+      "what": "L'export reprend les mouvements filtrés. Le fichier peut être imprimé et archivé pour la reddition de comptes.",
+      "need": "La période et le type de mouvement à exporter.",
+      "who": "Le dépositaire, le magasinier, le chef logistique, le comptable et l'administrateur.",
+      "roles": [
+        "depositaire",
+        "magasinier",
+        "logistique",
+        "comptable",
+        "admin"
+      ]
+    },
+    {
+      "id": "action-rapport-consulter",
+      "label": "Consulter les rapports",
+      "section": "reports",
+      "emplacement": "page",
+      "target": "rapport-consulter",
+      "recherche": "Exporter",
+      "titre": "Rapports et reddition",
+      "desc": "Consulter l'inventaire, l'état appréciatif et le grand-livre.",
+      "what": "Vous choisissez la période et le type de rapport. Chaque rapport peut être consulté ou exporté en PDF ou Excel.",
+      "need": "La période et le type de rapport souhaité.",
+      "who": "Le dépositaire, le chef logistique, le comptable et l'administrateur.",
+      "roles": [
+        "depositaire",
+        "logistique",
+        "comptable",
+        "admin"
+      ]
+    },
+    {
+      "id": "action-utilisateur-creer",
+      "label": "Nouvel utilisateur",
+      "section": "users",
+      "emplacement": "page",
+      "target": "utilisateur-creer",
+      "recherche": "Nouvel utilisateur",
+      "titre": "Bouton Nouvel utilisateur",
+      "desc": "Créer un compte avec un mot de passe temporaire.",
+      "what": "Vous renseignez le nom, l'email, le rôle, la direction et le statut. Le mot de passe temporaire doit être changé à la première connexion.",
+      "need": "L'identité, l'email, le rôle et la direction de la personne.",
+      "who": "L'administrateur.",
+      "roles": [
+        "admin"
+      ]
+    },
+    {
+      "id": "action-utilisateur-modifier",
+      "label": "Modifier un utilisateur",
+      "section": "users",
+      "emplacement": "page",
+      "target": "utilisateur-modifier",
+      "recherche": "Modifier cet utilisateur",
+      "titre": "Modifier un compte",
+      "desc": "Changer le rôle, la direction, le statut ou le mot de passe.",
+      "what": "La fiche du compte s'ouvre. Vous pouvez corriger les informations ou imposer un nouveau mot de passe temporaire.",
+      "need": "Les informations exactes à corriger et le rôle souhaité.",
+      "who": "L'administrateur.",
+      "roles": [
+        "admin"
+      ]
+    },
+    {
+      "id": "action-utilisateur-suspendre",
+      "label": "Suspendre ou réactiver",
+      "section": "users",
+      "emplacement": "page",
+      "target": "utilisateur-suspendre",
+      "recherche": "Suspendre le compte",
+      "titre": "Suspendre ou réactiver un compte",
+      "desc": "Bloquer ou rétablir l'accès d'un utilisateur.",
+      "what": "Un compte suspendu ne peut plus se connecter. La réactivation lui rend l'accès sans changer son mot de passe.",
+      "need": "Une confirmation. Vous ne pouvez pas suspendre votre propre compte.",
+      "who": "L'administrateur.",
+      "roles": [
+        "admin"
+      ]
+    },
+    {
+      "id": "action-utilisateur-supprimer",
+      "label": "Supprimer un utilisateur",
+      "section": "users",
+      "emplacement": "page",
+      "target": "utilisateur-supprimer",
+      "recherche": "Supprimer cet utilisateur",
+      "titre": "Supprimer un compte",
+      "desc": "Supprimer définitivement un compte inutilisé.",
+      "what": "La suppression est définitive. Si le compte est lié à des données, l'application propose de le suspendre à la place.",
+      "need": "Une confirmation explicite. Vous ne pouvez pas supprimer votre propre compte.",
+      "who": "L'administrateur.",
+      "roles": [
+        "admin"
+      ]
+    },
+    {
+      "id": "action-parametres-modifier",
+      "label": "Sauvegarder les paramètres",
+      "section": "settings",
+      "emplacement": "page",
+      "target": "parametres-modifier",
+      "recherche": "Sauvegarder",
+      "titre": "Bouton Sauvegarder",
+      "desc": "Enregistrer les paramètres système en base.",
+      "what": "Les valeurs modifiées (thème, sécurité, notifications, seuils) sont enregistrées et appliquées à l'application.",
+      "need": "Les valeurs à modifier. Aucun redémarrage n'est nécessaire.",
+      "who": "L'administrateur.",
+      "roles": [
+        "admin"
+      ]
+    },
+    {
+      "id": "global-revoir-visite",
+      "label": "Revoir la visite guidée",
+      "section": "global",
+      "emplacement": "menu",
+      "target": "revoir-visite",
+      "titre": "Revoir la visite guidée",
+      "desc": "Relancer toutes les explications depuis le début.",
+      "what": "Le bouton efface votre historique de visite et relance les explications sur tous les boutons de votre rôle. Il est aussi disponible dans le panneau Assistant.",
+      "need": "Rien. La visite redémarre immédiatement.",
+      "who": "Tous les utilisateurs connectés.",
+      "roles": [
+        "admin",
+        "depositaire",
+        "magasinier",
+        "logistique",
+        "comptable",
+        "demandeur"
+      ]
+    }
+  ]
+}

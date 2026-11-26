@@ -567,6 +567,7 @@ export function AutorisationOrdreSortie({
               pas de bouton « Rejeter » factice ici (il affichait un simple toast). */}
           <div className="flex justify-end space-x-3">
             <Button
+              data-guide="sortie-autoriser"
               onClick={() => setIsConfirmationOpen(true)}
               disabled={!checkedSignatures1et2 || !checkedAutorise || (hasDefectueuxLines && !checkedDefaillant) || !estAssezDeStock || isConfirmationOpen}
               size="sm"

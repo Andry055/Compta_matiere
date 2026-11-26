@@ -1178,6 +1178,7 @@ function DemandeurReports({ user }: { user?: User }) {
               <div className="flex-1" />
               <button
                 onClick={() => exporterPdf()}
+                data-guide="rapport-consulter"
                 className="inline-flex items-center gap-2 px-4 py-2 text-sm border border-border rounded-lg hover:bg-muted transition-colors"
               >
                 <Printer className="h-4 w-4" />

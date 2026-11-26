@@ -443,6 +443,40 @@ export interface AdminUser extends Struct.CollectionTypeSchema {
   };
 }
 
+export interface ApiAideAide extends Struct.CollectionTypeSchema {
+  collectionName: 'aide_vue';
+  info: {
+    description: 'Boutons de la visite guid\u00E9e d\u00E9j\u00E0 expliqu\u00E9s \u00E0 un utilisateur.';
+    displayName: 'Aide vue';
+    pluralName: 'aides';
+    singularName: 'aide';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    bouton: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 50;
+      }>;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<'oneToMany', 'api::aide.aide'> &
+      Schema.Attribute.Private;
+    publishedAt: Schema.Attribute.DateTime;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    user_id: Schema.Attribute.Integer &
+      Schema.Attribute.Required &
+      Schema.Attribute.Private;
+    vu_le: Schema.Attribute.DateTime;
+  };
+}
+
 export interface ApiAnomalieAnomalie extends Struct.CollectionTypeSchema {
   collectionName: 'anomalies';
   info: {
@@ -494,6 +528,193 @@ export interface ApiAnomalieAnomalie extends Struct.CollectionTypeSchema {
     version: Schema.Attribute.Integer &
       Schema.Attribute.Required &
       Schema.Attribute.DefaultTo<1>;
+  };
+}
+
+export interface ApiAssistantActionAide extends Struct.CollectionTypeSchema {
+  collectionName: 'action_aides';
+  info: {
+    displayName: "Explication d'action";
+    pluralName: 'action-aides';
+    singularName: 'action-aide';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    code: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.Unique;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    description: Schema.Attribute.Text;
+    etapes: Schema.Attribute.JSON;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::assistant.action-aide'
+    > &
+      Schema.Attribute.Private;
+    module: Schema.Attribute.String;
+    ordre: Schema.Attribute.Integer & Schema.Attribute.DefaultTo<0>;
+    publishedAt: Schema.Attribute.DateTime;
+    roles: Schema.Attribute.JSON;
+    titre: Schema.Attribute.String & Schema.Attribute.Required;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+  };
+}
+
+export interface ApiAssistantAssistantConversation
+  extends Struct.CollectionTypeSchema {
+  collectionName: 'assistant_conversations';
+  info: {
+    displayName: 'Conversation assistant';
+    pluralName: 'assistant-conversations';
+    singularName: 'assistant-conversation';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    contexte: Schema.Attribute.JSON;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::assistant.assistant-conversation'
+    > &
+      Schema.Attribute.Private;
+    messages: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::assistant.assistant-message'
+    >;
+    publishedAt: Schema.Attribute.DateTime;
+    title: Schema.Attribute.String;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    user: Schema.Attribute.Relation<
+      'manyToOne',
+      'plugin::users-permissions.user'
+    >;
+    user_name: Schema.Attribute.String;
+    user_role: Schema.Attribute.String;
+  };
+}
+
+export interface ApiAssistantAssistantMessage
+  extends Struct.CollectionTypeSchema {
+  collectionName: 'assistant_messages';
+  info: {
+    displayName: 'Message assistant';
+    pluralName: 'assistant-messages';
+    singularName: 'assistant-message';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    content: Schema.Attribute.Text & Schema.Attribute.Required;
+    conversation: Schema.Attribute.Relation<
+      'manyToOne',
+      'api::assistant.assistant-conversation'
+    >;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::assistant.assistant-message'
+    > &
+      Schema.Attribute.Private;
+    publishedAt: Schema.Attribute.DateTime;
+    role: Schema.Attribute.Enumeration<['user', 'assistant']> &
+      Schema.Attribute.Required;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+  };
+}
+
+export interface ApiAssistantAssistantSuggestion
+  extends Struct.CollectionTypeSchema {
+  collectionName: 'assistant_suggestions';
+  info: {
+    displayName: 'Suggestion du guide IA';
+    pluralName: 'assistant-suggestions';
+    singularName: 'assistant-suggestion';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    libelle: Schema.Attribute.String & Schema.Attribute.Required;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::assistant.assistant-suggestion'
+    > &
+      Schema.Attribute.Private;
+    ordre: Schema.Attribute.Integer & Schema.Attribute.DefaultTo<0>;
+    prompt: Schema.Attribute.Text & Schema.Attribute.Required;
+    publishedAt: Schema.Attribute.DateTime;
+    roles: Schema.Attribute.JSON;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+  };
+}
+
+export interface ApiAuditActionAuditAction extends Struct.CollectionTypeSchema {
+  collectionName: 'journal_actions';
+  info: {
+    description: 'Trace des actions importantes : mot de passe, visite guid\u00E9e, mouvements.';
+    displayName: "Journal d'audit";
+    pluralName: 'audit-actions';
+    singularName: 'audit-action';
+  };
+  options: {
+    draftAndPublish: false;
+  };
+  attributes: {
+    action: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 50;
+      }>;
+    createdAt: Schema.Attribute.DateTime;
+    createdBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    date_action: Schema.Attribute.DateTime & Schema.Attribute.Required;
+    details: Schema.Attribute.JSON;
+    locale: Schema.Attribute.String & Schema.Attribute.Private;
+    localizations: Schema.Attribute.Relation<
+      'oneToMany',
+      'api::audit-action.audit-action'
+    > &
+      Schema.Attribute.Private;
+    objet: Schema.Attribute.String &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 120;
+      }>;
+    publishedAt: Schema.Attribute.DateTime;
+    role: Schema.Attribute.String &
+      Schema.Attribute.SetMinMaxLength<{
+        maxLength: 50;
+      }>;
+    updatedAt: Schema.Attribute.DateTime;
+    updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
+      Schema.Attribute.Private;
+    user_id: Schema.Attribute.Integer & Schema.Attribute.Private;
   };
 }
 
@@ -2177,6 +2398,9 @@ export interface PluginUsersPermissionsUser
     timestamps: true;
   };
   attributes: {
+    aide_auto_faite: Schema.Attribute.Boolean &
+      Schema.Attribute.Private &
+      Schema.Attribute.DefaultTo<false>;
     blocked: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
     confirmationToken: Schema.Attribute.String & Schema.Attribute.Private;
     confirmed: Schema.Attribute.Boolean & Schema.Attribute.DefaultTo<false>;
@@ -2201,6 +2425,9 @@ export interface PluginUsersPermissionsUser
       'plugin::users-permissions.user'
     > &
       Schema.Attribute.Private;
+    mdp_change: Schema.Attribute.Boolean &
+      Schema.Attribute.Private &
+      Schema.Attribute.DefaultTo<false>;
     mustChangePassword: Schema.Attribute.Boolean &
       Schema.Attribute.DefaultTo<false>;
     password: Schema.Attribute.Password &
@@ -2239,7 +2466,13 @@ declare module '@strapi/strapi' {
       'admin::transfer-token': AdminTransferToken;
       'admin::transfer-token-permission': AdminTransferTokenPermission;
       'admin::user': AdminUser;
+      'api::aide.aide': ApiAideAide;
       'api::anomalie.anomalie': ApiAnomalieAnomalie;
+      'api::assistant.action-aide': ApiAssistantActionAide;
+      'api::assistant.assistant-conversation': ApiAssistantAssistantConversation;
+      'api::assistant.assistant-message': ApiAssistantAssistantMessage;
+      'api::assistant.assistant-suggestion': ApiAssistantAssistantSuggestion;
+      'api::audit-action.audit-action': ApiAuditActionAuditAction;
       'api::category.category': ApiCategoryCategory;
       'api::demande.demande': ApiDemandeDemande;
       'api::direction.direction': ApiDirectionDirection;

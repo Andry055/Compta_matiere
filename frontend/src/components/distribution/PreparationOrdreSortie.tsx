@@ -276,6 +276,7 @@ export function PreparationOrdreSortie({
             <div className="msa-actions">
               <button
                 type="button"
+                data-guide="sortie-preparer"
                 className="msa-bouton msa-bouton--primaire msa-bouton--compact"
                 onClick={handlePreparer}
                 disabled={isLoading || !controleComplet || stockInsuffisant}

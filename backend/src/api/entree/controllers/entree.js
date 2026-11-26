@@ -30,6 +30,7 @@ const {
   ADMIN_ROLE,
 } = require('../../../utils/roleGuard');
 const { getDirectionIdsDuUtilisateur } = require('../../../utils/directionUtilisateur');
+const { journaliser } = require('../../../utils/audit');
 
 const ENTREE_UID = 'api::entree.entree';
 const LIGNE_UID = 'api::entree-ligne.entree-ligne';
@@ -749,6 +750,16 @@ module.exports = guardedCoreController(createCoreController, ENTREE_UID, {
       body.responsable ||
       '';
     await tracerMouvement(app, entreeComplete, 'Entrée créée', 'en_attente', null, createur);
+    await journaliser(app, {
+      userId: user && user.id,
+      role: user && user.id ? await getRoleCode(app, user.id) : null,
+      action: 'entree_creee',
+      objet: entreeComplete && entreeComplete.documentId,
+      details: {
+        reference: entreeComplete && entreeComplete.reference,
+        statut: entreeComplete && entreeComplete.statut,
+      },
+    });
     ctx.status = 201;
     return { data: entreeComplete };
   },
@@ -1089,6 +1100,14 @@ module.exports = guardedCoreController(createCoreController, ENTREE_UID, {
       );
     }
 
+    await journaliser(app, {
+      userId: user && user.id,
+      role: code,
+      action: 'entree_signee',
+      objet: documentId,
+      details: { signature: roleKey },
+    });
+
     ctx.status = 201;
     return { data: finale };
   },
@@ -1140,6 +1159,13 @@ module.exports = guardedCoreController(createCoreController, ENTREE_UID, {
       null,
       (user.username || user.email || '')
     );
+
+    await journaliser(app, {
+      userId: user.id,
+      role: code,
+      action: 'entree_rejetee',
+      objet: documentId,
+    });
 
     const finale = await loadEntree(app, documentId);
     return { data: finale };

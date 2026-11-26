@@ -1,0 +1,40 @@
+{
+  "kind": "collectionType",
+  "collectionName": "action_aides",
+  "info": {
+    "singularName": "action-aide",
+    "pluralName": "action-aides",
+    "displayName": "Explication d'action"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "code": {
+      "type": "string",
+      "required": true,
+      "unique": true
+    },
+    "titre": {
+      "type": "string",
+      "required": true
+    },
+    "module": {
+      "type": "string"
+    },
+    "description": {
+      "type": "text"
+    },
+    "etapes": {
+      "type": "json"
+    },
+    "roles": {
+      "type": "json"
+    },
+    "ordre": {
+      "type": "integer",
+      "default": 0
+    }
+  }
+}

@@ -5585,6 +5585,7 @@ export function MaterialEntry({
       {isFixedDepositaire && (currentStep === 1 || currentStep === 4) && (
         <div className="print-hidden flex justify-end pt-4 border-t border-border">
           <Button
+            data-guide="entree-valider"
             onClick={goNext}
             disabled={!canProceed || isSubmitting}
             className="gap-2"
@@ -5616,6 +5617,7 @@ export function MaterialEntry({
       {isMagasinierSession && currentStep === 2 && receptionData.magasinierCertifie && (
         <div className="print-hidden flex justify-end pt-4 border-t border-border">
           <Button
+            data-guide="entree-controler"
             onClick={goNext}
             disabled={!canProceed || isSubmitting}
             className="gap-2"

@@ -650,6 +650,7 @@ export function Settings() {
                 </h3>
                 <button
                   onClick={() => handleSave(activeSection)}
+                  data-guide="parametres-modifier"
                   disabled={enregistrement || chargement}
                   className="inline-flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors text-sm disabled:opacity-60 disabled:cursor-not-allowed"
                 >

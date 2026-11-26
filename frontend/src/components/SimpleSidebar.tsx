@@ -16,7 +16,8 @@ import {
   ArrowUpFromLine,
   ArrowLeftRight,
   Truck,
-  PackageCheck
+  PackageCheck,
+  RotateCcw
 } from "lucide-react"
 import logoMtefop from "../../assets/LogoMETFOP.png"
 import logoAsset from "../../assets/logo.png"
@@ -32,6 +33,7 @@ import {
 } from "../lib/transferts"
 import { fetchEntrees, fetchTransferts } from "../lib/api"
 import { compterNotifications } from "../lib/notificationEtapes"
+import { EVENEMENT_REVOIR_VISITE } from "../lib/aide"
 
 /** Rôles du circuit « Arrivée Matériel » : eux seuls reçoivent des pièces. */
 const ROLES_ARRIVEE_MATERIEL: AppRole[] = [
@@ -380,6 +382,7 @@ export function SimpleSidebar({ activeSection, onSectionChange, user, demandesEn
               <button
                 key={item.key}
                 onClick={() => onSectionChange(item.key)}
+                data-guide-section={item.key}
                 data-active={isActive ? "true" : "false"}
                 aria-current={isActive ? "page" : undefined}
                 className="cm-nav-item group"
@@ -444,6 +447,24 @@ export function SimpleSidebar({ activeSection, onSectionChange, user, demandesEn
             )
           })}
         </nav>
+
+        {/* Revoir la visite guidée : vide l'historique aide_vue de CET
+            utilisateur puis relance la visite sur tous ses boutons. */}
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new Event(EVENEMENT_REVOIR_VISITE))}
+          data-guide="revoir-visite"
+          className="cm-nav-item group mt-4 w-full"
+          title="Revoir la visite guidée"
+        >
+          <RotateCcw className="cm-nav-icon h-4 w-4" />
+          <div className="flex-1 min-w-0 text-left">
+            <div className="truncate font-medium">Revoir la visite guidée</div>
+            <div className="text-xs text-sidebar-foreground/50 mt-0.5 truncate hidden sm:block">
+              Réafficher les explications
+            </div>
+          </div>
+        </button>
       </div>
 
       {/* User Info */}

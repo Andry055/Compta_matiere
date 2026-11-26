@@ -439,6 +439,7 @@ export function Requests({
                           <>
                             {/* Approve Button */}
                             <button
+                              data-guide="demande-approuver"
                               onClick={() =>
                                 handleStatusChange(
                                   request.id,
@@ -471,6 +472,7 @@ export function Requests({
 
                             {/* Reject Button */}
                             <button
+                              data-guide="demande-rejeter"
                               onClick={() =>
                                 handleStatusChange(
                                   request.id,

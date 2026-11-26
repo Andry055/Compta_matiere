@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { AideAction } from "./AideAction";
 import {
   AlertTriangle,
   Building2,
@@ -230,11 +231,13 @@ export function Users({ user }: { user: AppUser }) {
         <button
           type="button"
           onClick={ouvrirCreation}
+          data-guide="utilisateur-creer"
           className="inline-flex items-center gap-2 self-start rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground hover:bg-primary/90"
         >
           <Plus className="h-4 w-4" />
           Nouvel utilisateur
         </button>
+        <AideAction code="utilisateur.creer" />
       </div>
 
       {error && (
@@ -439,6 +442,7 @@ export function Users({ user }: { user: AppUser }) {
                         <button
                           type="button"
                           onClick={() => ouvrirModification(user)}
+                          data-guide="utilisateur-modifier"
                           className="rounded p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
                           title="Modifier cet utilisateur"
                           aria-label="Modifier cet utilisateur"
@@ -448,6 +452,7 @@ export function Users({ user }: { user: AppUser }) {
                         <button
                           type="button"
                           onClick={() => demanderSecurite(user)}
+                          data-guide="utilisateur-suspendre"
                           disabled={
                             actionEnCours === user.id || estMonCompte(user)
                           }
@@ -474,6 +479,7 @@ export function Users({ user }: { user: AppUser }) {
                         <button
                           type="button"
                           onClick={() => demanderSuppression(user)}
+                          data-guide="utilisateur-supprimer"
                           disabled={
                             actionEnCours === user.id || estMonCompte(user)
                           }

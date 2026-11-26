@@ -253,6 +253,7 @@ export function DepositaireOrdreSortie({
             <div className="msa-actions">
               <button
                 type="button"
+                data-guide="sortie-signer-depositaire"
                 className="msa-bouton msa-bouton--primaire msa-bouton--compact"
                 onClick={handleSigner}
                 disabled={isLoading || !controleComplet}

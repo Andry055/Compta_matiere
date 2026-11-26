@@ -46,6 +46,7 @@ import {
   statistiquesRegistre,
   type JournalLigne,
 } from "../lib/journal-registre";
+import { AideAction } from "./AideAction";
 import {
   exporterJournalDepuisServeur,
   fetchEntreeParId,
@@ -594,10 +595,12 @@ export function Journal({ role }: { role?: string }) {
             </Button>
           </div>
           {peutExporter && (
+            <div className="flex items-center gap-1.5">
             <div
               className="cm-jrn-exportgroup"
               role="group"
               aria-label="Exporter le registre"
+              data-guide="journal-exporter"
             >
               <button
                 type="button"
@@ -647,6 +650,8 @@ export function Journal({ role }: { role?: string }) {
                 />
                 Export Excel
               </button>
+            </div>
+            <AideAction code="journal.exporter" />
             </div>
           )}
         </div>

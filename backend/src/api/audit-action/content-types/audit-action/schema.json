@@ -1,0 +1,40 @@
+{
+  "kind": "collectionType",
+  "collectionName": "journal_actions",
+  "info": {
+    "singularName": "audit-action",
+    "pluralName": "audit-actions",
+    "displayName": "Journal d'audit",
+    "description": "Trace des actions importantes : mot de passe, visite guidée, mouvements."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "user_id": {
+      "type": "integer",
+      "private": true
+    },
+    "role": {
+      "type": "string",
+      "maxLength": 50
+    },
+    "action": {
+      "type": "string",
+      "required": true,
+      "maxLength": 50
+    },
+    "objet": {
+      "type": "string",
+      "maxLength": 120
+    },
+    "details": {
+      "type": "json"
+    },
+    "date_action": {
+      "type": "datetime",
+      "required": true
+    }
+  }
+}

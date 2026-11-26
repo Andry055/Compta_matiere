@@ -121,7 +121,7 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
   const [nouveauMotDePasse, setNouveauMotDePasse] = useState("");
   const [confirmationMotDePasse, setConfirmationMotDePasse] = useState("");
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
-  const [checklist, setChecklist] = useState({ length: false, upper: false, lower: false, digit: false });
+  const [longueurOk, setLongueurOk] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [erreurChangement, setErreurChangement] = useState("");
@@ -223,12 +223,12 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
   const soumettreChangementMotDePasse = async (e: React.FormEvent) => {
     e.preventDefault();
     setErreurChangement("");
-    if (!checklist.length || !checklist.upper || !checklist.lower || !checklist.digit) {
-      setErreurChangement("Le mot de passe doit contenir au moins 6 caractères, une majuscule, une minuscule et un chiffre.");
+    if (nouveauMotDePasse.length < 8) {
+      setErreurChangement("Le nouveau mot de passe doit comporter au moins 8 caractères.");
       return;
     }
-    if (nouveauMotDePasse.length < 6) {
-      setErreurChangement("Le nouveau mot de passe doit comporter au moins 6 caractères.");
+    if (nouveauMotDePasse === ancienMotDePasse) {
+      setErreurChangement("Le nouveau mot de passe doit être différent du mot de passe temporaire.");
       return;
     }
     if (nouveauMotDePasse !== confirmationMotDePasse) {
@@ -257,7 +257,9 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
 
   if (changementObligatoire) {
     const nouveauMotDePasseValide =
-      checklist.length && checklist.upper && checklist.lower && checklist.digit;
+      longueurOk &&
+      nouveauMotDePasse !== ancienMotDePasse &&
+      confirmationMotDePasse === nouveauMotDePasse;
 
     return (
       <div className="lg-password-page">
@@ -337,9 +339,8 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
                   value={nouveauMotDePasse} onChange={(e) => {
                     const value = e.target.value;
                     setNouveauMotDePasse(value);
-                    setChecklist({ length: value.length >= 6, upper: /[A-Z]/.test(value),
-                      lower: /[a-z]/.test(value), digit: /[0-9]/.test(value) });
-                  }} className="lg-input" autoComplete="new-password" placeholder="Au moins 6 caractères" required />
+                    setLongueurOk(value.length >= 8);
+                  }} className="lg-input" autoComplete="new-password" placeholder="Au moins 8 caractères" required />
                 <button type="button" onClick={() => setShowNewPassword((v) => !v)}
                   aria-label={showNewPassword ? "Masquer le nouveau mot de passe" : "Afficher le nouveau mot de passe"}
                   className="lg-eye">
@@ -348,17 +349,14 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
               </div>
             </div>
             <div className="lg-password-requirements" aria-label="Critères du mot de passe">
-              <span className={`lg-password-requirement ${checklist.length ? "is-valid" : ""}`}>
-                {checklist.length && <Check size={11} aria-hidden="true" />}6 caractères
+              <span className={`lg-password-requirement ${longueurOk ? "is-valid" : ""}`}>
+                {longueurOk && <Check size={11} aria-hidden="true" />}8 caractères minimum
               </span>
-              <span className={`lg-password-requirement ${checklist.upper ? "is-valid" : ""}`}>
-                {checklist.upper && <Check size={11} aria-hidden="true" />}Majuscule
+              <span className={`lg-password-requirement ${nouveauMotDePasse && nouveauMotDePasse !== ancienMotDePasse ? "is-valid" : ""}`}>
+                {nouveauMotDePasse && nouveauMotDePasse !== ancienMotDePasse && <Check size={11} aria-hidden="true" />}Différent de l'actuel
               </span>
-              <span className={`lg-password-requirement ${checklist.lower ? "is-valid" : ""}`}>
-                {checklist.lower && <Check size={11} aria-hidden="true" />}Minuscule
-              </span>
-              <span className={`lg-password-requirement ${checklist.digit ? "is-valid" : ""}`}>
-                {checklist.digit && <Check size={11} aria-hidden="true" />}Chiffre
+              <span className={`lg-password-requirement ${confirmationMotDePasse && confirmationMotDePasse === nouveauMotDePasse ? "is-valid" : ""}`}>
+                {confirmationMotDePasse && confirmationMotDePasse === nouveauMotDePasse && <Check size={11} aria-hidden="true" />}Identique à la confirmation
               </span>
             </div>
             <div>
@@ -378,7 +376,7 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
             <p className="lg-sub" aria-live="polite">
               {nouveauMotDePasseValide
                 ? "Le mot de passe respecte les règles."
-                : "Au moins 6 caractères, une majuscule, une minuscule et un chiffre."}
+                : "8 caractères minimum, différent du mot de passe actuel, et identique à la confirmation."}
             </p>
             <button type="submit" className="lg-btn" disabled={chargementChangement}>
               {chargementChangement ? <Loader2 className="lg-spin" size={20} /> : "Enregistrer le mot de passe"}

@@ -27,6 +27,8 @@
  */
 
 const { getRoleCode } = require('../../../utils/roleGuard');
+const { validerChangementMotDePasse } = require('../../../utils/motDePasse');
+const { journaliser } = require('../../../utils/audit');
 
 const USER_MODEL_UID = 'plugin::users-permissions.user';
 const ROLE_MODEL_UID = 'plugin::users-permissions.role';
@@ -167,16 +169,23 @@ module.exports = {
     const role = await roleDeLUtilisateur(strapi, user.id);
     const direction = await directionDeLUtilisateur(strapi, user.id);
 
-    // Lit le drapeau « doit changer son mot de passe à la première connexion »
-    // directement en base (le JWT ne le porte pas).
+    // Lit les drapeaux « mot de passe temporaire » directement en base (le JWT
+    // ne les porte pas). `mustChangePassword` déclenche l'écran obligatoire ;
+    // `mdp_change` est la trace demandée par la spécification (true après le
+    // changement effectué par l'utilisateur).
     let mustChangePassword = false;
+    let mdpChange = false;
     try {
       const enregistrement = await strapi.db
         .query(USER_MODEL_UID)
-        .findOne({ where: { id: user.id }, select: ['mustChangePassword'] });
+        .findOne({
+          where: { id: user.id },
+          select: ['mustChangePassword', 'mdp_change'],
+        });
       mustChangePassword = !!(enregistrement && enregistrement.mustChangePassword);
+      mdpChange = !!(enregistrement && enregistrement.mdp_change);
     } catch (e) {
-      strapi.log.warn(`[session] mustChangePassword introuvable : ${e.message}`);
+      strapi.log.warn(`[session] Drapeaux de mot de passe introuvables : ${e.message}`);
     }
 
     // La réponse est bâtie à la main (et non via le Document Service) : elle
@@ -193,6 +202,7 @@ module.exports = {
         role,
         direction,
         mustChangePassword,
+        mdpChange,
       },
     };
   },
@@ -358,6 +368,8 @@ module.exports = {
             body.mustChangePassword === undefined
               ? true
               : !!body.mustChangePassword,
+          // Mot de passe encore temporaire : l'utilisateur ne l'a pas choisi.
+          mdp_change: false,
         });
       ctx.status = 201;
       return { data: { id: cree.id } };
@@ -434,6 +446,8 @@ module.exports = {
         );
       }
       data.password = password;
+      // Mot de passe posé par l'admin : il n'a pas été choisi par l'utilisateur.
+      data.mdp_change = false;
       // Un changement de mot de passe explicite par l'admin soldé le drapeau
       // « doit changer à la première connexion ».
       if (body.mustChangePassword === undefined) {
@@ -512,37 +526,13 @@ module.exports = {
           ? String(body.passwordConfirmation)
           : null;
 
-    if (currentPassword.length === 0) {
-      return reponseErreur(
-        ctx,
-        400,
-        'ValidationError',
-        'Le mot de passe actuel est obligatoire.'
-      );
-    }
-    if (password.length < 6) {
-      return reponseErreur(
-        ctx,
-        400,
-        'ValidationError',
-        'Le nouveau mot de passe doit comporter au moins 6 caractères.'
-      );
-    }
-    if (confirmPassword !== null && confirmPassword !== password) {
-      return reponseErreur(
-        ctx,
-        400,
-        'ValidationError',
-        'Les mots de passe ne correspondent pas.'
-      );
-    }
-    if (currentPassword === password) {
-      return reponseErreur(
-        ctx,
-        400,
-        'ValidationError',
-        'Le nouveau mot de passe doit être différent de l\'actuel.'
-      );
+    const validation = validerChangementMotDePasse({
+      ancien: currentPassword,
+      nouveau: password,
+      confirmation: confirmPassword,
+    });
+    if (!validation.ok) {
+      return reponseErreur(ctx, 400, 'ValidationError', validation.message);
     }
 
     const enregistrement = await strapi.db
@@ -568,8 +558,8 @@ module.exports = {
       await strapi.plugin('users-permissions').service('user').edit(user.id, {
         password,
         mustChangePassword: false,
+        mdp_change: true,
       });
-      return { data: { ok: true } };
     } catch (e) {
       return reponseErreur(
         ctx,
@@ -578,6 +568,17 @@ module.exports = {
         messageEcriture(e, 'Modification')
       );
     }
+
+    const role = await getRoleCode(strapi, user.id);
+    await journaliser(strapi, {
+      userId: user.id,
+      role,
+      action: 'mot_de_passe_change',
+      objet: 'compte',
+      details: { mdp_change: true },
+    });
+
+    return { data: { ok: true, mdp_change: true } };
   },
 
   /**
